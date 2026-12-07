@@ -80,7 +80,8 @@ with st.sidebar:
     st.divider()
     if health:
         mode = health["default_mode"]
-        st.caption("وضع الوكيل الافتراضي: " + ("🤖 Claude · " + health["model"] if mode == "llm" else "⚙️ مخطِّط قواعد (لا توجد بيانات اعتماد Claude)"))
+        st.caption("المزوّد الافتراضي (تلقائي): " + {"gemini": "✨ Gemini", "llm": "🤖 Claude · " + health["model"]}.get(
+            mode, "⚙️ مخطِّط قواعد (لا توجد بيانات اعتماد Gemini أو Claude)"))
         if not health.get("security", {}).get("device_control"):
             st.warning("التحكم بجهاز المختبر معطّل: رموز الجهاز غير مضبوطة في .env")
     else:
@@ -172,7 +173,7 @@ def render_timeline(inv: dict, key_prefix: str = "t"):
                         unsafe_allow_html=True)
             continue
         if kind in ("thought", "note"):
-            label = "خطة / ملاحظة مسجّلة" if kind == "note" else "نص صريح من Claude"
+            label = "خطة / ملاحظة مسجّلة" if kind == "note" else "نص صريح من النموذج"
             st.markdown(f'<div class="ag-step note"><span class="num">🧭</span>{who}<b>{label}</b>'
                         f'<div class="why">{esc(s["reason"])}</div></div>', unsafe_allow_html=True)
             continue
@@ -250,12 +251,28 @@ def result_panel(inv: dict):
         st.button("الانتقال إلى مركز القرار ←", type="primary", on_click=go_to, args=("decision",), key=f"to_dec_{inv['id']}")
 
 
+PROVIDER_LABEL = {"gemini": "✨ Gemini", "llm": "🤖 Claude", "offline": "⚙️ قواعد", "offline (fallback)": "⚙️ قواعد (بعد تعذّر النموذج)"}
+
+
+def failed_provider(inv: dict) -> str:
+    for s in inv["steps"]:
+        r = s.get("reason") or ""
+        if s["kind"] == "error" and s.get("planner") == "system" and " unavailable (" in r:
+            return r.split(" unavailable (")[0]
+    return "النموذج"
+
+
 def mode_banner(inv: dict):
     if str(inv["mode"]).startswith("offline (fallback)"):
-        st.error(f"⚠️ Claude لم يكمل هذا التحقيق ({inv.get('fallback_reason') or 'API غير متاح'}). "
-                 "الخطوات الموسومة «مخطِّط قواعد» ليست قرارات Claude.")
+        who = failed_provider(inv)
+        st.error(f"⚠️ {who} لم يكمل هذا التحقيق ({inv.get('fallback_reason') or 'API غير متاح'}). "
+                 f"الخطوات الموسومة «مخطِّط قواعد» ليست قرارات {who}.")
+    elif inv["status"] == "failed" and inv.get("fallback_reason"):
+        st.error(f"⛔ تعذّر تشغيل {failed_provider(inv)} والاحتياطي مطفأ، فتوقف التحقيق. السبب: {inv['fallback_reason']}")
     elif inv["mode"] == "offline":
-        st.caption("⚙️ نفّذ هذا التحقيقَ المخطِّطُ الاحتياطي القائم على القواعد، وليس Claude.")
+        st.caption("⚙️ نفّذ هذا التحقيقَ المخطِّطُ الاحتياطي القائم على القواعد، وليس نموذج ذكاء اصطناعي.")
+    elif inv["mode"] == "gemini":
+        st.caption(f"✨ خطط هذا التحقيقَ Gemini ({inv['model']}) عبر استدعاء دوال حقيقي. كل أداة استدعاها ومدخلاتها والسبب الذي كتبه موسومة أدناه.")
     elif inv["mode"] == "llm":
         st.caption(f"🤖 خطط هذا التحقيقَ Claude ({inv['model']}). كل أداة استدعاها والسبب الذي كتبه موسومان أدناه.")
 
@@ -294,7 +311,7 @@ def page_overview():
             C["amber"] if stats["pending_approvals"] else C["text"])
         kpi(c[4], "استدعاءات الأدوات", stats["tool_calls"], f"منها فاشلة: {stats['tool_errors']}")
         modes = stats["by_mode"]
-        kpi(c[5], "بواسطة Claude", modes.get("llm", 0),
+        kpi(c[5], "بواسطة Gemini / Claude", f"{modes.get('gemini', 0)} / {modes.get('llm', 0)}",
             f"احتياطي: {modes.get('offline', 0)} · تحويل: {modes.get('offline (fallback)', 0)}", C["violet"])
     st.write("")
     left, right = st.columns([1.6, 1])
@@ -381,10 +398,13 @@ def investigation_inputs(prefix: str, preset=None, blank=False):
     d = c1.date_input("تاريخ التحقيق", key=f"{prefix}_date", value=(p[2] if p and p[2] else date(2019, 1, 17)),
                       min_value=DATA_MIN, max_value=DATA_MAX, disabled=is_lab, help="بيانات BattLeDIM التاريخية: 2018-01-12 → 2019-12-31")
     t = c2.time_input("الساعة", key=f"{prefix}_time", value=(p[3] if p and p[3] else dtime(6, 0)), disabled=is_lab)
-    mode = st.radio("المخطِّط", ["auto", "llm", "offline"], horizontal=True, key=f"{prefix}_mode",
-                    format_func={"auto": "تلقائي", "llm": "🤖 Claude", "offline": "⚙️ قواعد (بدون إنترنت)"}.get)
-    allow_fb = st.checkbox("إذا فشل Claude أكمل بالمخطِّط الاحتياطي (موسوم بوضوح)", value=True, key=f"{prefix}_fb",
-                           help="أطفئه لإثبات أن القرار من Claude وحده: عند فشل الـ API يتوقف التحقيق بدل التحويل.")
+    mode = st.radio("مزوّد الوكيل", ["gemini", "llm", "offline", "auto"], horizontal=True, key=f"{prefix}_mode",
+                    format_func={"gemini": "✨ Gemini (Free Tier)", "llm": "🤖 Claude", "offline": "⚙️ قواعد (بدون إنترنت)",
+                                 "auto": "تلقائي"}.get,
+                    help="تلقائي = Gemini إن وُجد مفتاحه، ثم Claude، ثم القواعد. المزوّد والنموذج الفعليان يظهران على كل تحقيق.")
+    allow_fb = st.checkbox("إذا تعذّر النموذج أكمل بالمخطِّط الاحتياطي (موسوم بوضوح)", value=mode != "gemini", key=f"{prefix}_fb",
+                           disabled=mode == "offline",
+                           help="أطفئه لإثبات أن القرار من النموذج وحده: عند فشل الـ API يتوقف التحقيق ويُعرض السبب بدل التحويل.")
     if is_lab:
         st.markdown(source_tag("simulator") + source_tag("live") + " المصدر يظهر على كل قراءة", unsafe_allow_html=True)
     else:
@@ -448,7 +468,8 @@ def page_investigate():
                         + (" ⏳" if running else ""), unsafe_allow_html=True)
             mode_banner(inv)
             st.caption(f"الهدف: {inv['goal']} · المنطقة {inv['zone'] or 'تلقائي'} · الوقت {inv['as_of']} · طلبه {inv.get('requested_by') or '-'}"
-                       + (f" · رموز Claude: {inv['tokens_in']:,}/{inv['tokens_out']:,}" if inv.get("tokens_in") else ""))
+                       + f" · المزوّد: {PROVIDER_LABEL.get(inv['mode'], inv['mode'])}" + (f" · النموذج: {inv['model']}" if inv.get("model") else "")
+                       + (f" · الرموز (دخل/خرج): {inv['tokens_in']:,}/{inv['tokens_out']:,}" if inv.get("tokens_in") else ""))
             stage_bar(inv)
             if not running:
                 result_panel(inv)
@@ -937,24 +958,48 @@ def page_evidence():
 def page_health():
     hero("صحة النظام · System Health", "حالة كل خدمة كما قيست الآن. لا يُعلَّم أي شيء «سليماً» دون تحقق.")
     sh = service_health()
-    c = st.columns(4)
+    c = st.columns(3)
     for col, (name, label) in zip(c, (("telemetry", "خدمة القياسات · 8101"), ("forecast", "خدمة التوقع · 8102"), ("agent", "خدمة الوكيل · 8100"))):
         v = sh[name]
         kpi(col, label, "تعمل" if v["ok"] else "متوقفة", f"زمن الاستجابة {v['ms']} ms" if v["ok"] else esc(v["err"]),
             C["green"] if v["ok"] else C["red"])
     h = sh["agent"]["data"] or {}
+    st.markdown("#### مزوّدو الذكاء الاصطناعي")
+    st.caption("لا يُعرض أي مفتاح ولا يُسجَّل. «متصل» لا يظهر إلا بعد نجاح طلب فعلي على حسابك.")
+    pg, pc, po = st.columns(3)
+    gem = (h.get("providers") or {}).get("gemini") or {}
+    gchk = gem.get("last_check") or {}
+    gstatus = ("متصل ✅" if gchk.get("verified") else f"فشل: {gchk.get('category')}" if gchk else
+               "مفتاح موجود · غير متحقق" if gem.get("credentials_present") else "لا يوجد مفتاح")
+    with pg:
+        kpi(st, "✨ Gemini API (Free Tier)", gstatus,
+            (f"النموذج {gchk.get('model')} · طلب حقيقي نجح {gchk.get('checked_at')}" if gchk.get("verified") else
+             f"النماذج المرشحة: {', '.join(gem.get('model_preferences', []))}"),
+            C["green"] if gchk.get("verified") else C["red"] if gchk else C["amber"] if gem.get("credentials_present") else C["muted"])
+        if IS_SUP and st.button("✨ تحقّق من اتصال Gemini", help="طلب حقيقي صغير بالمفتاح المحلي (مجاني على Free Tier)"):
+            api("POST", f"{AGENT}/gemini/check", timeout=90)
+            st.rerun()
+        if gchk and not gchk.get("verified"):
+            st.caption(f"السبب: {gchk.get('reason')}")
+        if not gem.get("credentials_present"):
+            st.caption("الإعداد: ضع GEMINI_API_KEY في ملف .env المحلي فقط (المفتاح من aistudio.google.com/apikey)، ثم أعد تشغيل start.bat.")
     cred = h.get("llm_credentials")
     chk = st.session_state.get("llm_check")
     status = ("متحقق ✅" if chk and chk.get("verified") else "فشل التحقق" if chk else
               "بيانات اعتماد موجودة · غير متحقق" if cred else "لا توجد بيانات اعتماد")
-    kpi(c[3], "Claude API", status, f"النموذج {h.get('model')}" + (f" · فُحص {chk.get('checked_at')}" if chk else ""),
-        C["green"] if chk and chk.get("verified") else C["amber"] if cred else C["muted"])
-    if IS_SUP and st.button("🔍 تحقّق من الوصول إلى Claude API (بدون توليد رموز)"):
-        res, err = api("POST", f"{AGENT}/llm/check")
-        st.session_state["llm_check"] = res or {"verified": False, "reason": err}
-        st.rerun()
-    if chk and not chk.get("verified"):
-        st.caption(f"سبب الفشل: {chk.get('reason')}")
+    with pc:
+        kpi(st, "🤖 Claude API", status, f"النموذج {h.get('model')}" + (f" · فُحص {chk.get('checked_at')}" if chk else ""),
+            C["green"] if chk and chk.get("verified") else C["amber"] if cred else C["muted"])
+        if IS_SUP and st.button("🔍 تحقّق من Claude API", help="يستدعي endpoint النماذج دون توليد رموز"):
+            res, err = api("POST", f"{AGENT}/llm/check")
+            st.session_state["llm_check"] = res or {"verified": False, "reason": err}
+            st.rerun()
+        if chk and not chk.get("verified"):
+            st.caption(f"سبب الفشل: {chk.get('reason')}")
+    with po:
+        mode = h.get("default_mode")
+        kpi(st, "⚙️ مخطِّط القواعد (احتياطي)", "متاح دائماً", "بدون إنترنت. كل خطوة منه موسومة «قواعد»، ولا يُعرض أبداً كـ Gemini أو Claude.")
+        st.caption("المزوّد في الوضع التلقائي الآن: " + {"gemini": "✨ Gemini", "llm": "🤖 Claude"}.get(mode, "⚙️ قواعد"))
     st.markdown(f"**وضع التنفيذ الافتراضي:** `{h.get('default_mode')}` · **الأمان:** "
                 f"دخول المشغّل {'مفعّل' if h.get('security', {}).get('operator_login') else 'غير مضبوط'} · "
                 f"التحكم بالجهاز {'مفعّل' if h.get('security', {}).get('device_control') else 'معطّل (رموز ناقصة)'}")

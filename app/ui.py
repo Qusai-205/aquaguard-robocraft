@@ -118,6 +118,8 @@ def planner_pill(p: str | None) -> str:
     p = p or ""
     if p.startswith("claude:"):
         return pill(f"🤖 Claude · {p.split(':', 1)[1]}", C["violet"])
+    if p.startswith("gemini:"):
+        return pill(f"✨ Gemini · {p.split(':', 1)[1]}", C["cyan"])
     return {"rules": pill("⚙️ مخطِّط قواعد (احتياطي)", C["muted"]), "auditor": pill("🛡️ المدقق", C["amber"]),
             "operator": pill("👤 المشغّل", C["green"]), "system": pill("⚠️ النظام", C["red"])}.get(p, "")
 
