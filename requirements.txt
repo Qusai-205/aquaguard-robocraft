@@ -2,6 +2,7 @@ fastapi>=0.115
 uvicorn[standard]>=0.30
 streamlit>=1.40
 anthropic>=0.70
+google-genai>=3.7
 lightgbm>=4.3
 pandas>=2.2
 numpy>=1.26

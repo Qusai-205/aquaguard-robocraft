@@ -258,26 +258,38 @@ class RulePlanner:
 
 
 # =============================================================================== entry point
+PROVIDER_NAME = {"llm": "Claude", "gemini": "Gemini", "offline": "Offline rules"}
+
+
 def run_investigation(inv_id: str, goal: str, as_of: datetime | None, zone: str | None, mode: str,
                       allow_fallback: bool = True) -> None:
-    """mode 'llm': Claude plans. If the API fails and allow_fallback is True, the offline rule planner finishes the
+    """mode 'gemini': Gemini plans; mode 'llm': Claude plans. If the API fails and allow_fallback is True, the offline rule planner finishes the
     investigation; the run is then labelled 'offline (fallback)', the reason is stored, and every step keeps the
     name of the planner that produced it, so rule-based decisions are never shown as Claude's."""
     tb = Toolbox(inv_id, as_of, zone or parse_zone(goal))
+    provider = PROVIDER_NAME.get(mode, mode)
     try:
-        if mode == "llm":
+        if mode in ("llm", "gemini"):
             try:
-                final = LLMInvestigator(inv_id, tb, goal).run()
-            except Exception as exc:  # API down, no credit, no internet
-                why = f"{exc.__class__.__name__}: {str(exc)[:200]}"
+                if mode == "gemini":
+                    from .gemini_agent import GeminiInvestigator
+                    final = GeminiInvestigator(inv_id, tb, goal).run()
+                else:
+                    final = LLMInvestigator(inv_id, tb, goal).run()
+            except Exception as exc:  # API down, no credit, no internet, quota, invalid key
+                if mode == "gemini":
+                    from .gemini_agent import classify, redact
+                    why = redact(str(classify(exc)))[:300]
+                else:
+                    why = f"{exc.__class__.__name__}: {str(exc)[:200]}"
                 if not allow_fallback:
                     store.add_step(inv_id, "error", planner="system",
-                                   reason=f"Claude unavailable ({why}); fallback disabled for this run, investigation stopped")
+                                   reason=f"{provider} unavailable ({why}); fallback disabled for this run, investigation stopped")
                     store.update_investigation(inv_id, status="failed", finished_at=store.now(), fallback_reason=why)
                     return
                 store.add_step(inv_id, "error", planner="system",
-                               reason=f"Claude unavailable ({why}); the offline RULE planner takes over. "
-                                      "Steps below are NOT Claude decisions.")
+                               reason=f"{provider} unavailable ({why}); the offline RULE planner takes over. "
+                                      f"Steps below are NOT {provider} decisions.")
                 store.update_investigation(inv_id, mode="offline (fallback)", fallback_reason=why)
                 tb.audits, tb.alert_sent = [], False
                 final = RulePlanner(inv_id, tb, goal).run()

@@ -26,7 +26,15 @@ AGENT_URL = os.getenv("AGENT_URL", "http://127.0.0.1:8100")
 
 ANTHROPIC_MODEL = os.getenv("AQUAGUARD_MODEL", "claude-haiku-5-5")
 ANTHROPIC_ESCALATION_MODEL = os.getenv("AQUAGUARD_ESCALATION_MODEL", "claude-sonnet-5-5")
-AGENT_MODE = os.getenv("AQUAGUARD_AGENT_MODE", "auto")  # auto | llm | offline
+AGENT_MODE = os.getenv("AQUAGUARD_AGENT_MODE", "auto")  # auto | gemini | llm (Claude) | offline
+
+# Google Gemini (Google AI Studio). The key is read from the environment only, never logged or stored.
+# GEMINI_MODEL empty = pick the first model in GEMINI_MODEL_PREFERENCES that the key can actually see.
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "").strip()
+GEMINI_MODEL_PREFERENCES = os.getenv("GEMINI_MODEL_PREFERENCES", "gemini-2.5-flash,gemini-2.5-flash-lite,gemini-flash-latest")
+GEMINI_TIMEOUT_S = int(os.getenv("GEMINI_TIMEOUT_S", "60"))
+GEMINI_MIN_INTERVAL_S = float(os.getenv("GEMINI_MIN_INTERVAL_S", "6.5"))   # free tier: about 10 requests per minute
+GEMINI_MAX_RETRY_WAIT_S = float(os.getenv("GEMINI_MAX_RETRY_WAIT_S", "120"))
 MAX_AGENT_STEPS = int(os.getenv("AQUAGUARD_MAX_STEPS", "24"))
 
 # Secrets have NO defaults. Missing or weak values disable the feature (fail closed).
@@ -47,3 +55,17 @@ for d in (PROCESSED_DIR, MODELS_DIR, OUTBOX_DIR):
 
 def has_llm_credentials() -> bool:
     return bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN") or os.getenv("ANTHROPIC_PROFILE"))
+
+
+def gemini_api_key() -> str:
+    return (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+
+
+def has_gemini_credentials() -> bool:
+    return bool(gemini_api_key())
+
+
+def gemini_model_preferences() -> list[str]:
+    if GEMINI_MODEL:
+        return [GEMINI_MODEL]
+    return [m.strip() for m in GEMINI_MODEL_PREFERENCES.split(",") if m.strip()]
