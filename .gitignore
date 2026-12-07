@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+logs/
+data/raw/
+data/*.db
+data/*.db-*
+data/outbox/
+data/sim_state.json
+data/lab_calibration.json
+firmware/aquaguard_lab/config.h
+.pytest_cache/

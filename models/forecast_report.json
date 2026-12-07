@@ -1,0 +1,22 @@
+{
+  "A": {
+    "train_rows": 8581,
+    "test_rows": 336,
+    "test_window": "2019-01-01..2019-01-14",
+    "band_scale_k": 1.15,
+    "mae_m3h": 5.3,
+    "mape_pct": 3.7,
+    "p10_p90_coverage": 0.62,
+    "mean_demand_m3h": 153.9
+  },
+  "C": {
+    "train_rows": 8580,
+    "test_rows": 336,
+    "test_window": "2019-01-01..2019-01-14",
+    "band_scale_k": 1.4,
+    "mae_m3h": 3.13,
+    "mape_pct": 13.6,
+    "p10_p90_coverage": 0.7,
+    "mean_demand_m3h": 23.8
+  }
+}

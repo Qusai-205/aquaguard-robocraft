@@ -1,0 +1,129 @@
+{
+  "A": {
+    "name_ar": "المنطقة A (الرئيسية)",
+    "source": "BattLeDIM L-TOWN (simulated benchmark)",
+    "nodes": 657,
+    "feed": "Reservoirs R1, R2 through PRV-1 / PRV-2",
+    "inflow_formula": "p227 + p235 - PUMP_1  (includes Area B, which has no flow meter of its own)",
+    "flow_sensors": [
+      "p227",
+      "p235",
+      "PUMP_1"
+    ],
+    "pressure_sensors": [
+      "n54",
+      "n105",
+      "n114",
+      "n163",
+      "n188",
+      "n229",
+      "n288",
+      "n296",
+      "n332",
+      "n342",
+      "n410",
+      "n415",
+      "n429",
+      "n458",
+      "n469",
+      "n495",
+      "n506",
+      "n516",
+      "n519",
+      "n549",
+      "n613",
+      "n636",
+      "n644",
+      "n679",
+      "n722",
+      "n726",
+      "n740",
+      "n752",
+      "n769"
+    ],
+    "has_flow_balance": true,
+    "energy": {
+      "kind": "gravity_in_model",
+      "note": "Gravity-fed in the benchmark model; pumping energy is a declared context hypothesis."
+    }
+  },
+  "B": {
+    "name_ar": "المنطقة B (خلف PRV-3)",
+    "source": "BattLeDIM L-TOWN (simulated benchmark)",
+    "nodes": 31,
+    "feed": "From Area A through PRV-3",
+    "inflow_formula": null,
+    "flow_sensors": [],
+    "pressure_sensors": [
+      "n215"
+    ],
+    "has_flow_balance": false,
+    "energy": {
+      "kind": "gravity_in_model",
+      "note": "No dedicated flow meter: volume can only be bounded, not measured."
+    }
+  },
+  "C": {
+    "name_ar": "المنطقة C (الخزان T1 والمضخة)",
+    "source": "BattLeDIM L-TOWN (simulated benchmark)",
+    "nodes": 93,
+    "feed": "PUMP_1 fills tank T1, which supplies the area",
+    "inflow_formula": "PUMP_1 - tank_area * dLevel/dt",
+    "flow_sensors": [
+      "PUMP_1"
+    ],
+    "level_sensors": [
+      "T1"
+    ],
+    "tank_area_m2": 201.06,
+    "pressure_sensors": [
+      "n1",
+      "n4",
+      "n31"
+    ],
+    "has_flow_balance": true,
+    "energy": {
+      "kind": "pumped",
+      "pump": "PUMP_1",
+      "pump_curve_q_h": [
+        [
+          0.0,
+          126.67
+        ],
+        [
+          27.3856,
+          88.669
+        ],
+        [
+          49.999,
+          0.0
+        ]
+      ],
+      "efficiency_model": 0.75
+    }
+  },
+  "LAB": {
+    "name_ar": "منصة المختبر (ESP32 + حساسا تدفق + صمام)",
+    "source": "Live hardware readings from the ESP32 lab rig",
+    "flow_sensors": [
+      "flow_in",
+      "flow_out"
+    ],
+    "pressure_sensors": [
+      "pressure"
+    ],
+    "inflow_formula": "flow_in - flow_out (pipe segment between the two meters)",
+    "has_flow_balance": true,
+    "energy": {
+      "kind": "lab_pump",
+      "head_m": [
+        1.5,
+        4.0
+      ],
+      "efficiency": [
+        0.15,
+        0.35
+      ]
+    }
+  }
+}
