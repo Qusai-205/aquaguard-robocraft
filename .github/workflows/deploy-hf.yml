@@ -1,0 +1,54 @@
+name: deploy-hf-space
+# Publishes the always-on public demo to a Hugging Face Docker Space.
+# Trusted code only: runs on pushes to main and manual dispatch, never on pull requests.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-hf
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q "huggingface_hub>=0.25"
+      - name: Push to the Space and set its settings
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SUPERVISOR_LOGIN: ${{ secrets.SUPERVISOR_LOGIN }}
+        run: |
+          python - <<'PY'
+          import os, shutil, pathlib
+          from huggingface_hub import HfApi
+          token = os.environ.get("HF_TOKEN")
+          if not token:
+              raise SystemExit("HF_TOKEN secret is missing: add it in GitHub > Settings > Secrets and variables > Actions")
+          api = HfApi(token=token)
+          space = f"{api.whoami()['name']}/aquaguard"
+          api.create_repo(space, repo_type="space", space_sdk="docker", exist_ok=True, private=False)
+          for k in ("GEMINI_API_KEY", "SUPERVISOR_LOGIN"):
+              if os.environ.get(k):
+                  api.add_space_secret(space, k, os.environ[k])
+          for k, v in {"AQUAGUARD_OPEN_ADMIN": "1", "DEMO_MAX_PER_SESSION": "30",
+                       "DEMO_MAX_PER_CLIENT_HOUR": "30", "DEMO_GEMINI_DAILY_RUNS": "100"}.items():
+              api.add_space_variable(space, k, v)
+          stage = pathlib.Path("/tmp/space")
+          shutil.copytree(".", stage, ignore=shutil.ignore_patterns(".git", ".github", "__pycache__", ".venv*"))
+          shutil.copy("deploy/hf/Dockerfile", stage / "Dockerfile")
+          readme = (stage / "README.md").read_text(encoding="utf-8")
+          front = ("---\ntitle: AI AquaGuard\nemoji: 💧\ncolorFrom: blue\ncolorTo: green\nsdk: docker\n"
+                   "app_port: 8501\npinned: false\n---\n\n")
+          (stage / "README.md").write_text(front + readme, encoding="utf-8")
+          api.upload_folder(repo_id=space, repo_type="space", folder_path=str(stage),
+                            commit_message=f"Deploy {os.environ.get('GITHUB_SHA', '')[:7]}", delete_patterns=["*"])
+          print("Space:", f"https://huggingface.co/spaces/{space}")
+          print("App:  ", f"https://{space.replace('/', '-').lower()}.hf.space")
+          PY
