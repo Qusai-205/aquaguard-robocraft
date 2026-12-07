@@ -349,6 +349,7 @@ def test_check_connection_never_returns_key(monkeypatch):
 
 def test_redact_removes_keys():
     assert FAKE_KEY not in gemini_agent.redact(f"bad key {FAKE_KEY} AIzaSyAnotherKeyLooking1234567890")
+    assert "AQ.FAKE" not in gemini_agent.redact("new-format key AQ.FAKEfakeFAKEfakeFAKEfake1234 leaked")
 
 
 def test_listed_but_refused_model_is_skipped(system, monkeypatch):
