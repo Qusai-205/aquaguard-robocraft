@@ -48,13 +48,20 @@ REAL_PHRASES = ["أظهرت التحليلات في المنطقة A وجود ت
 
 @pytest.mark.parametrize("text", REAL_PHRASES)
 def test_overclaiming_wording_is_detected(text):
-    assert auditor.FORBIDDEN.search(text)
+    assert auditor.overclaim(text)
 
 
 @pytest.mark.parametrize("text", ["اشتباه تسرب في المنطقة A يحتاج فحصاً ميدانياً.", "التدفق ضمن النطاق المتوقع.",
                                   "فاقد مادي مشتبه به قرب n506."])
 def test_suspicion_wording_is_allowed(text):
-    assert not auditor.FORBIDDEN.search(text)
+    assert not auditor.overclaim(text)
+
+
+# live run 47850028581 (stuck-sensor case): a negated phrase was wrongly returned to the investigator
+@pytest.mark.parametrize("text", ["لا يمكن الجزم بوجود تسريب مؤكد أو استبعاد كافة التفسيرات لعدم توفر موثوقية كاملة في مستشعر التدفق",
+                                  "لا توجد أدلة كافية لتأكيد وجود تسريب.", "We cannot confirm a leak without a field visit."])
+def test_negated_overclaim_is_allowed(text):
+    assert not auditor.overclaim(text)
 
 
 def test_live_run_overclaim_is_returned_then_accepted_when_restated(system, monkeypatch):

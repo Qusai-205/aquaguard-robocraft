@@ -24,6 +24,19 @@ FORBIDDEN = re.compile(
     r"|confirm(?:s|ed)?\s+(?:a\s+|the\s+)?leak|leak\s+(?:is\s+)?confirmed|definite leak"
     rf"|{_LEAK}\s+(?:\S+\s+)?مؤكد|مؤكد(?:ة)?\s+(?:وجود\s+)?{_LEAK}|(?:تؤكد|يؤكد|أكدت|أكد|تأكيد|تأكد)\s+(?:شبه\s+)?(?:وجود\s+)?{_LEAK}",
     re.IGNORECASE)
+# negated statements ("لا يمكن الجزم بوجود تسريب مؤكد", "cannot confirm a leak") are the opposite of an overclaim
+_NEGATION = re.compile(r"(?:^|\s)(?:لا|لم|لن|ليس|ليست|غير|بدون|دون|عدم|يتعذر|يصعب|cannot|can't|not|no|unable to|without)"
+                       r"(?:\s+\S+){0,4}\s*$", re.IGNORECASE)
+
+
+def overclaim(text: str) -> str | None:
+    """First overclaiming phrase in text that is not negated, else None."""
+    for m in FORBIDDEN.finditer(text or ""):
+        if not _NEGATION.search(text[max(0, m.start() - 40):m.start()]):
+            return m.group(0)
+    return None
+
+
 # A suspected leak rests on SCADA/model evidence only, never on a field visit: its confidence is capped.
 MAX_CONFIDENCE = {"leak_suspected": 0.85, "sensor_fault": 0.9, "explained_by_demand": 0.9, "undetermined": 0.6}
 
@@ -64,7 +77,7 @@ def audit(findings: dict, evidence: dict) -> dict:
         failed = [r for r in refs if r in evidence and evidence[r].get("error")]
         ok = bool(refs) and not missing and not failed
         reason = "ok" if ok else ("no evidence cited" if not refs else f"missing {missing} failed {failed}")
-        if FORBIDDEN.search(c.get("text", "")):
+        if overclaim(c.get("text", "")):
             ok, reason = False, "claim states a realized saving or a confirmed leak - not allowed without field/before-after data"
         claim_results.append({"text": c.get("text", ""), "accepted": ok, "reason": reason})
     rejected_claims = [c for c in claim_results if not c["accepted"]]
@@ -72,9 +85,9 @@ def audit(findings: dict, evidence: dict) -> dict:
           f"{len(rejected_claims)} of {len(claims)} claims rejected", 0.25 * len(rejected_claims))
     free_text = " ".join([findings.get("summary", "") or "", findings.get("missing_evidence", "") or "",
                           *[str(x) for x in findings.get("excluded_explanations", []) or []]])
-    if FORBIDDEN.search(free_text):
+    if (bad := overclaim(free_text)):
         check("R1b no realized-saving / confirmed-leak wording", False,
-              f"forbidden wording: '{FORBIDDEN.search(free_text).group(0)}' - a leak is only suspected until a field visit", 0.3)
+              f"forbidden wording: '{bad}' - a leak is only suspected until a field visit", 0.3)
 
     quality = _latest(evidence, "check_sensor_quality", zone)
     balance = _latest(evidence, "compare_flow_balance", zone)
