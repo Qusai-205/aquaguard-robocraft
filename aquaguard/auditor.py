@@ -18,8 +18,14 @@ PRESSURE_LOCAL_DROP_M = -0.15       # strongest sensor drop beyond the zone medi
 ZONE_PRESSURE_DROP_M = -0.10        # zone-wide median drop, with at least half the sensors dropping
 NIGHT_FLOW_MIN_Z = 2.0
 LAB_PRESSURE_DROP_BAR = -0.05
-FORBIDDEN = re.compile(r"(realized|realised|achieved) saving|وفر متحقق|وفر محقق|تم توفير|confirmed leak|تسرب مؤكد|سرقة مؤكدة",
-                       re.IGNORECASE)
+_LEAK = r"(?:تسرب|تسريب|تسرّب|كسر)"
+FORBIDDEN = re.compile(
+    r"(realized|realised|achieved) saving|وفر متحقق|وفر محقق|تم توفير|سرقة مؤكدة"
+    r"|confirm(?:s|ed)?\s+(?:a\s+|the\s+)?leak|leak\s+(?:is\s+)?confirmed|definite leak"
+    rf"|{_LEAK}\s+(?:\S+\s+)?مؤكد|مؤكد(?:ة)?\s+(?:وجود\s+)?{_LEAK}|(?:تؤكد|يؤكد|أكدت|أكد|تأكيد|تأكد)\s+(?:شبه\s+)?(?:وجود\s+)?{_LEAK}",
+    re.IGNORECASE)
+# A suspected leak rests on SCADA/model evidence only, never on a field visit: its confidence is capped.
+MAX_CONFIDENCE = {"leak_suspected": 0.85, "sensor_fault": 0.9, "explained_by_demand": 0.9, "undetermined": 0.6}
 
 
 def _latest(evidence: dict, tool: str, zone: str | None = None) -> tuple[str, dict] | None:
@@ -64,8 +70,11 @@ def audit(findings: dict, evidence: dict) -> dict:
     rejected_claims = [c for c in claim_results if not c["accepted"]]
     check("R1 claims cite real evidence", not rejected_claims,
           f"{len(rejected_claims)} of {len(claims)} claims rejected", 0.25 * len(rejected_claims))
-    if FORBIDDEN.search(findings.get("summary", "") or ""):
-        check("R1b no realized-saving / confirmed-leak wording", False, "summary uses forbidden wording", 0.3)
+    free_text = " ".join([findings.get("summary", "") or "", findings.get("missing_evidence", "") or "",
+                          *[str(x) for x in findings.get("excluded_explanations", []) or []]])
+    if FORBIDDEN.search(free_text):
+        check("R1b no realized-saving / confirmed-leak wording", False,
+              f"forbidden wording: '{FORBIDDEN.search(free_text).group(0)}' - a leak is only suspected until a field visit", 0.3)
 
     quality = _latest(evidence, "check_sensor_quality", zone)
     balance = _latest(evidence, "compare_flow_balance", zone)
@@ -131,7 +140,7 @@ def audit(findings: dict, evidence: dict) -> dict:
               findings.get("missing_evidence") or "no statement of what is missing", 0.1)
 
     stated = float(findings.get("confidence", 0.5))
-    adjusted = round(max(0.0, min(stated, rule_conf)), 2)
+    adjusted = round(max(0.0, min(stated, rule_conf, MAX_CONFIDENCE.get(verdict, 1.0))), 2)
     failed = [c for c in checks if not c["passed"]]
     failed_rules = {c["rule"].split()[0] for c in failed}
     if not failed:
@@ -139,6 +148,9 @@ def audit(findings: dict, evidence: dict) -> dict:
     elif verdict == "leak_suspected" and failed_rules & {"R3", "R4", "R5", "R6"}:
         # unhealthy inputs, no persistent excess, or nothing beyond the model residual -> not a leak finding
         decision = "downgrade_to_undetermined"
+    elif failed_rules & {"R1b"}:
+        # overclaiming wording: the investigator must restate it as a suspicion
+        decision = "return_to_investigator"
     elif verdict == "leak_suspected" and failed_rules & {"R1", "R2", "R7"}:
         # fixable by the investigator: cite evidence, check sensors, estimate energy
         decision = "return_to_investigator"
@@ -149,6 +161,8 @@ def audit(findings: dict, evidence: dict) -> dict:
     else:
         decision = "approve_with_lower_confidence"
     issues = [f"{c['rule']}: {c['detail']}" for c in failed]
+    if stated > MAX_CONFIDENCE.get(verdict, 1.0):
+        issues.append(f"confidence capped at {MAX_CONFIDENCE[verdict]} for '{verdict}' (no field confirmation)")
     return {
         "decision": decision,
         "approved": decision in ("approve", "approve_with_lower_confidence"),
