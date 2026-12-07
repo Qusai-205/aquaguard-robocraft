@@ -127,6 +127,7 @@ class Toolbox:
         self.audits: list[dict] = []
         self.alert_sent = False
         self.work_order_id: str | None = None
+        self.planner = "rules"   # set by the planner driving this toolbox; recorded on every step
         self.http = requests.Session()
 
     # ----------------------------------------------------------------- helpers
@@ -183,7 +184,7 @@ class Toolbox:
             out, error = {"error": f"{exc.__class__.__name__}: {exc}"}, True
         ms = int((time.perf_counter() - t0) * 1000)
         self.evidence[eid] = {"tool": name, "input": args or {}, "output": out, "error": error}
-        store.add_step(self.inv_id, "tool", tool=name, reason=reason, input=args, output=out, error=error,
+        store.add_step(self.inv_id, "tool", tool=name, reason=reason, input=args, output=out, error=error, planner=self.planner,
                        evidence_id=eid, duration_ms=ms)
         return {"evidence_id": eid, **out} if isinstance(out, dict) else {"evidence_id": eid, "result": out}
 
@@ -279,7 +280,7 @@ class Toolbox:
         result = auditor.audit(findings, self.evidence)
         result["findings"] = findings
         self.audits.append(result)
-        store.add_step(self.inv_id, "audit", tool="audit_evidence", input=findings, output=result)
+        store.add_step(self.inv_id, "audit", tool="audit_evidence", input=findings, output=result, planner="auditor")
         store.update_investigation(self.inv_id, verdict=result["verdict"], confidence=result["adjusted_confidence"],
                                    summary=summary, zone=zone)
         return {k: v for k, v in result.items() if k != "findings"}

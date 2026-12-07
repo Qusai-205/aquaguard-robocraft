@@ -7,7 +7,12 @@
 
   Every 2 s : POST readings to  http://<server>:8101/ingest
   Every 6 s : GET  commands from http://<server>:8101/device/lab-01/commands
-  Commands only arrive after a human approved a work order in the dashboard:
+  Commands only arrive after a logged-in operator approved a work order in the dashboard.
+  Every command is checked before it runs:
+     - HMAC-SHA256 tag (key = DEVICE_TOKEN) over "id|lab-01|command|expires"  -> forged/altered = refused
+     - id must be larger than the last executed id (kept in flash)            -> replay = refused
+     - expiry time, when the clock is synced by NTP                           -> stale = refused
+  and the result is reported back to /device/lab-01/ack (done / rejected).
      dispatch_indicator -> LED blinks + buzzer beeps (crew dispatched)
      close_valve        -> relay off, valve closes (operator chose to isolate the segment)
      open_valve / clear
@@ -18,6 +23,9 @@
 */
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include <Preferences.h>
+#include <time.h>
+#include "mbedtls/md.h"
 #include "config.h"
 
 // ---------------- pins (see docs/HARDWARE.md for wiring)
@@ -41,6 +49,8 @@ void IRAM_ATTR isrOut() { pulsesOut++; }
 bool valveOpen = true;
 bool indicatorOn = false;
 String activeWO = "";
+long lastCmdId = 0;          // highest executed command id (persisted, blocks replays after reboot)
+Preferences prefs;
 unsigned long lastSend = 0, lastPoll = 0, lastBlink = 0;
 
 float readPressureBar() {
@@ -83,25 +93,99 @@ void sendReading(float qIn, float qOut, float pBar, unsigned long pIn, unsigned 
   http.end();
 }
 
+// ---------------- command authentication
+String hmacHex(const String& msg) {
+  unsigned char out[32];
+  mbedtls_md_context_t ctx;
+  mbedtls_md_init(&ctx);
+  mbedtls_md_setup(&ctx, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 1);
+  mbedtls_md_hmac_starts(&ctx, (const unsigned char*)DEVICE_TOKEN, strlen(DEVICE_TOKEN));
+  mbedtls_md_hmac_update(&ctx, (const unsigned char*)msg.c_str(), msg.length());
+  mbedtls_md_hmac_finish(&ctx, out);
+  mbedtls_md_free(&ctx);
+  char hex[65];
+  for (int i = 0; i < 32; i++) sprintf(hex + 2 * i, "%02x", out[i]);
+  return String(hex);
+}
+
+bool sameText(const String& a, const String& b) {   // constant-time compare
+  if (a.length() != b.length()) return false;
+  uint8_t d = 0;
+  for (unsigned int i = 0; i < a.length(); i++) d |= a[i] ^ b[i];
+  return d == 0;
+}
+
+// Find "key": outside string escapes, starting at `from`; returns index just after the colon, or -1.
+int findKey(const String& r, const char* key, int from, int limit) {
+  String pat = String("\"") + key + "\":";
+  int i = r.indexOf(pat, from);
+  while (i > 0 && i < limit && r[i - 1] == '\\') i = r.indexOf(pat, i + 1);
+  return (i < 0 || i >= limit) ? -1 : i + pat.length();
+}
+
+String strAt(const String& r, int i) {              // i points at the opening quote of a JSON string
+  if (i < 0 || r[i] != '"') return "";
+  int j = r.indexOf('"', i + 1);
+  return j < 0 ? "" : r.substring(i + 1, j);
+}
+
+void ack(long id, const char* result) {
+  HTTPClient http;
+  http.begin(String("http://") + SERVER_HOST + ":8101/device/lab-01/ack");
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("X-Device-Token", DEVICE_TOKEN);
+  char body[64];
+  snprintf(body, sizeof(body), "{\"id\":%ld,\"result\":\"%s\"}", id, result);
+  http.POST(body);
+  http.end();
+}
+
+void execute(const String& cmd, const String& wo) {
+  if (cmd == "close_valve")        { setValve(false); beep(3); Serial.println("CMD close_valve (approved by operator)"); }
+  else if (cmd == "open_valve")    { setValve(true);  beep(1); Serial.println("CMD open_valve"); }
+  else if (cmd == "dispatch_indicator") { indicatorOn = true; activeWO = wo; beep(2); Serial.println("CMD dispatch_indicator " + wo); }
+  else if (cmd == "clear")         { indicatorOn = false; activeWO = ""; digitalWrite(PIN_LED, LOW); }
+}
+
 void pollCommands() {
   HTTPClient http;
   http.begin(String("http://") + SERVER_HOST + ":8101/device/lab-01/commands");
   http.addHeader("X-Device-Token", DEVICE_TOKEN);
   int code = http.GET();
-  if (code == 200) {
-    String r = http.getString();
-    if (r.indexOf("\"close_valve\"") >= 0) { setValve(false); beep(3); Serial.println("CMD close_valve (approved by operator)"); }
-    if (r.indexOf("\"open_valve\"") >= 0)  { setValve(true);  beep(1); Serial.println("CMD open_valve"); }
-    if (r.indexOf("\"dispatch_indicator\"") >= 0) {
-      indicatorOn = true;
-      int i = r.indexOf("\"wo\":\"");
-      activeWO = i >= 0 ? r.substring(i + 6, r.indexOf("\"", i + 6)) : "";
-      beep(2);
-      Serial.println("CMD dispatch_indicator " + activeWO);
-    }
-    if (r.indexOf("\"clear\"") >= 0) { indicatorOn = false; activeWO = ""; digitalWrite(PIN_LED, LOW); }
-  }
+  String r = code == 200 ? http.getString() : "";
   http.end();
+  if (code != 200) { if (code > 0) Serial.printf("poll HTTP %d\n", code); return; }
+
+  // response: {"commands":[{"id":7,"command":"close_valve","payload":{...},"expires":1765000000,"sig":"<hex>"}, ...]}
+  int pos = r.indexOf("{\"id\":");
+  while (pos >= 0) {
+    int next = r.indexOf("{\"id\":", pos + 6);
+    int lim = next < 0 ? r.length() : next;
+    long id = r.substring(pos + 6).toInt();
+    String cmd = strAt(r, findKey(r, "command", pos, lim));
+    int ei = findKey(r, "expires", pos, lim);
+    long expires = ei < 0 ? 0 : r.substring(ei).toInt();
+    String sig = strAt(r, findKey(r, "sig", pos, lim));
+    int wi = findKey(r, "wo", pos, lim);
+    String wo = strAt(r, wi);
+
+    String why = "";
+    String expect = hmacHex(String(id) + "|lab-01|" + cmd + "|" + String(expires));
+    if (!sameText(expect, sig)) why = "bad signature";
+    else if (id <= lastCmdId) why = "replayed id";
+    else if (expires > 0 && time(nullptr) > 1700000000 && time(nullptr) > expires) why = "expired";
+
+    if (why.length()) {
+      Serial.printf("CMD %ld refused: %s\n", id, why.c_str());
+      ack(id, "rejected");
+    } else {
+      lastCmdId = id;
+      prefs.putLong("last_id", lastCmdId);
+      execute(cmd, wo);
+      ack(id, "done");
+    }
+    pos = next;
+  }
 }
 
 void setup() {
@@ -113,14 +197,19 @@ void setup() {
   pinMode(PIN_BUZZER, OUTPUT);
   analogSetPinAttenuation(PIN_PRESSURE, ADC_11db);
   setValve(true);
+  prefs.begin("aquaguard", false);
+  lastCmdId = prefs.getLong("last_id", 0);
   attachInterrupt(digitalPinToInterrupt(PIN_FLOW_IN), isrIn, FALLING);
   attachInterrupt(digitalPinToInterrupt(PIN_FLOW_OUT), isrOut, FALLING);
   connectWiFi();
+  configTime(0, 0, "pool.ntp.org", "time.google.com");   // for command expiry; works without it too
   lastSend = millis();
 }
 
 void loop() {
   unsigned long now = millis();
+  // Type R in the serial monitor after rebuilding the server database (command ids restart from 1).
+  if (Serial.available() && Serial.read() == 'R') { lastCmdId = 0; prefs.putLong("last_id", 0); Serial.println("command id counter reset"); }
   if (WiFi.status() != WL_CONNECTED) { connectWiFi(); }
 
   if (now - lastSend >= SEND_MS) {

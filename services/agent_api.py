@@ -2,7 +2,9 @@
 
 Starts investigations (each runs in its own thread, no chat window needed),
 exposes the evidence log, and holds the human approval gate: a drafted work
-order is dispatched only through POST /work_orders/{id}/decision.
+order is dispatched only through POST /work_orders/{id}/decision, by a logged-in
+operator. It is also the only holder of the ops token, so every lab-rig command
+passes through an operator login, a role check and the audit log.
 
 Run:  uvicorn services.agent_api:app --port 8100
 """
@@ -10,17 +12,42 @@ from __future__ import annotations
 
 import sys
 import threading
+import uuid
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+import requests
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from aquaguard import agent, config, notify, store  # noqa: E402
+from aquaguard import agent, auth, config, notify, store  # noqa: E402
 
 store.init()
-app = FastAPI(title="AquaGuard Agent API", version="1.0")
+app = FastAPI(title="AquaGuard Agent API", version="1.1")
+
+MAX_RUNNING = 4
+_running = threading.BoundedSemaphore(MAX_RUNNING)
+
+
+def _client(request: Request) -> str:
+    return request.client.host if request.client else "?"
+
+
+def session(min_role: str):
+    """FastAPI dependency: valid bearer session with at least `min_role`. Refusals are audited."""
+    def dep(request: Request, authorization: str | None = Header(default=None)) -> dict:
+        try:
+            return auth.require(authorization, min_role)
+        except auth.AuthError as exc:
+            if exc.status in (401, 403):
+                store.audit("access_denied", None, None, f"{request.method} {request.url.path}", False,
+                            {"status": exc.status, "detail": exc.detail}, _client(request))
+            raise HTTPException(exc.status, exc.detail) from None
+    return dep
+
+
+viewer, operator, supervisor = session("viewer"), session("operator"), session("supervisor")
 
 
 def resolve_mode(requested: str | None) -> str:
@@ -32,21 +59,54 @@ def resolve_mode(requested: str | None) -> str:
     return m
 
 
-class InvestigationRequest(BaseModel):
-    goal: str = Field(..., min_length=3, max_length=500)
-    as_of: str | None = Field(None, description="Investigation time 'YYYY-MM-DD HH:MM' for BattLeDIM zones")
-    zone: str | None = None
-    mode: str | None = None
-
-
+# ------------------------------------------------------------------ health and login
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "agent", "default_mode": resolve_mode(None),
-            "model": config.ANTHROPIC_MODEL, "llm_credentials": config.has_llm_credentials()}
+            "model": config.ANTHROPIC_MODEL, "llm_credentials": config.has_llm_credentials(),
+            "security": {"operator_login": bool(auth.load_operators()) and len(config.SECRET_KEY) >= 32,
+                         "device_control": auth.strong(config.OPS_TOKEN) and auth.strong(config.DEVICE_TOKEN)}}
+
+
+class Login(BaseModel):
+    username: str = Field(..., min_length=2, max_length=40)
+    password: str = Field(..., min_length=1, max_length=200)
+
+
+@app.post("/auth/login")
+def login(body: Login, request: Request):
+    try:
+        res = auth.login(body.username, body.password)
+    except auth.AuthError as exc:
+        store.audit("login", body.username, None, None, False, exc.detail, _client(request))
+        raise HTTPException(exc.status, exc.detail) from None
+    store.audit("login", res["username"], res["role"], None, True, None, _client(request))
+    return res
+
+
+@app.get("/auth/me")
+def me(sess: dict = Depends(viewer)):
+    return {"username": sess["sub"], "role": sess["role"], "expires": sess["exp"]}
+
+
+# ------------------------------------------------------------------ investigations
+class InvestigationRequest(BaseModel):
+    goal: str = Field(..., min_length=3, max_length=500)
+    as_of: str | None = Field(None, max_length=19, description="Investigation time 'YYYY-MM-DD HH:MM' for BattLeDIM zones")
+    zone: str | None = Field(None, max_length=4)
+    mode: str | None = Field(None, max_length=8)
+    allow_fallback: bool = Field(True, description="llm mode only: if Claude fails, let the labelled rule planner finish")
+
+
+def _run(inv_id, goal, as_of, zone, mode, allow_fallback):
+    try:
+        agent.run_investigation(inv_id, goal, as_of, zone, mode, allow_fallback)
+    finally:
+        _running.release()
 
 
 @app.post("/investigations")
-def start(req: InvestigationRequest):
+def start(req: InvestigationRequest, request: Request, sess: dict = Depends(operator)):
     zone = (req.zone or agent.parse_zone(req.goal) or "").upper() or None
     if zone and zone not in ("A", "B", "C", "LAB"):
         raise HTTPException(422, "zone must be A, B, C or LAB")
@@ -61,79 +121,106 @@ def start(req: InvestigationRequest):
         if not (datetime(2018, 1, 12) <= as_of <= datetime(2019, 12, 31, 23, 0)):
             raise HTTPException(422, "as_of must be between 2018-01-12 and 2019-12-31 (BattLeDIM data range)")
     mode = resolve_mode(req.mode)
-    inv_id = store.create_investigation(req.goal, zone, str(as_of) if as_of else "live", mode,
-                                        config.ANTHROPIC_MODEL if mode == "llm" else None)
-    store.add_step(inv_id, "goal", reason=req.goal, input={"as_of": str(as_of) if as_of else "live", "zone": zone, "mode": mode})
-    threading.Thread(target=agent.run_investigation, args=(inv_id, req.goal, as_of, zone, mode), daemon=True).start()
+    if not _running.acquire(blocking=False):
+        raise HTTPException(429, f"{MAX_RUNNING} investigations are already running; try again shortly")
+    try:
+        inv_id = store.create_investigation(req.goal, zone, str(as_of) if as_of else "live", mode,
+                                            config.ANTHROPIC_MODEL if mode == "llm" else None, sess["sub"])
+        store.add_step(inv_id, "goal", reason=req.goal, planner="operator",
+                       input={"as_of": str(as_of) if as_of else "live", "zone": zone, "mode": mode,
+                              "allow_fallback": req.allow_fallback, "requested_by": sess["sub"]})
+        threading.Thread(target=_run, args=(inv_id, req.goal, as_of, zone, mode, req.allow_fallback), daemon=True).start()
+    except Exception:
+        _running.release()
+        raise
+    store.audit("investigation_started", sess["sub"], sess["role"], inv_id, True, {"zone": zone, "mode": mode}, _client(request))
     return {"id": inv_id, "mode": mode, "status": "running"}
 
 
 @app.get("/investigations")
-def list_inv(limit: int = 30):
-    return store.list_investigations(limit)
+def list_inv(limit: int = 30, _: dict = Depends(viewer)):
+    return store.list_investigations(max(1, min(limit, 200)))
 
 
 @app.get("/investigations/{inv_id}")
-def get_inv(inv_id: str):
+def get_inv(inv_id: str, _: dict = Depends(viewer)):
     inv = store.get_investigation(inv_id)
     if not inv:
         raise HTTPException(404, "not found")
     return inv
 
 
+# ------------------------------------------------------------------ approval gate
 @app.get("/work_orders")
-def work_orders(status: str | None = None):
+def work_orders(status: str | None = None, _: dict = Depends(viewer)):
     return store.list_work_orders(status)
 
 
 class Decision(BaseModel):
     decision: str  # approve | reject | edit_and_approve
-    operator: str = Field(..., min_length=2, max_length=60)
-    note: str = ""
-    priority: str | None = None
-    actions: list[str] | None = None
+    note: str = Field("", max_length=500)
+    priority: str | None = Field(None, pattern=r"^P[123]$")
+    actions: list[str] | None = Field(None, max_length=10)
     isolate_valve: bool = False
 
 
 @app.post("/work_orders/{wo_id}/decision")
-def decide(wo_id: str, d: Decision):
+def decide(wo_id: str, d: Decision, request: Request, sess: dict = Depends(operator)):
+    who, role = sess["sub"], sess["role"]
+    if d.decision not in ("approve", "reject", "edit_and_approve"):
+        raise HTTPException(422, "decision must be approve | reject | edit_and_approve")
     wo = store.get_work_order(wo_id)
     if not wo:
         raise HTTPException(404, "work order not found")
-    if wo["status"] != "pending_approval":
-        raise HTTPException(409, f"work order already {wo['status']}")
-    if d.decision not in ("approve", "reject", "edit_and_approve"):
-        raise HTTPException(422, "decision must be approve | reject | edit_and_approve")
-    body = None
-    if d.decision == "edit_and_approve":
-        body = dict(wo["body"])
-        if d.actions:
-            body["actions"] = d.actions
-        if d.priority:
-            wo["priority"] = d.priority
-        wo["body"] = body
-    if d.decision == "reject":
-        store.decide_work_order(wo_id, "rejected", d.operator, d.note, None, False, None)
-        store.add_step(wo["inv_id"], "decision", tool="operator", reason=f"رفض المشغّل {d.operator}: {d.note}",
-                       output={"work_order": wo_id, "decision": "rejected"})
-        store.update_investigation(wo["inv_id"], status="closed")
-        return {"status": "rejected"}
-    dispatch = notify.dispatch_work_order(wo, d.operator, d.isolate_valve and wo["zone"] == "LAB")
-    store.decide_work_order(wo_id, "dispatched", d.operator, d.note, body, d.isolate_valve, dispatch)
-    store.add_step(wo["inv_id"], "decision", tool="operator",
-                   reason=f"وافق المشغّل {d.operator} على {wo_id}" + (" مع عزل صمام المختبر" if d.isolate_valve else ""),
+    if d.actions and any(len(a) > 300 for a in d.actions):
+        raise HTTPException(422, "each action must be at most 300 characters")
+    isolate = bool(d.isolate_valve and wo["zone"] == "LAB" and d.decision != "reject")
+    if isolate and auth.ROLES[role] < auth.ROLES["supervisor"]:
+        store.audit("decision_refused", who, role, wo_id, False, "valve isolation needs supervisor", _client(request))
+        raise HTTPException(403, "isolating the lab valve needs a supervisor")
+    if isolate and not (auth.strong(config.OPS_TOKEN) and auth.strong(config.DEVICE_TOKEN)):
+        raise HTTPException(503, "device control is not configured; approve without isolation")
+    # atomic claim: a second click, a retried or a replayed request finds the order no longer pending
+    if not store.claim_work_order(wo_id, who):
+        current = store.get_work_order(wo_id)["status"]
+        store.audit("decision_replay_blocked", who, role, wo_id, False, {"status": current}, _client(request))
+        raise HTTPException(409, f"work order already {current}")
+    try:
+        if d.decision == "reject":
+            store.decide_work_order(wo_id, "rejected", who, d.note, None, False, None)
+            store.add_step(wo["inv_id"], "decision", tool="operator", planner="operator",
+                           reason=f"رفض المشغّل {who} ({role}): {d.note}", output={"work_order": wo_id, "decision": "rejected"})
+            store.update_investigation(wo["inv_id"], status="closed")
+            store.audit("decision", who, role, wo_id, True, {"decision": "reject", "note": d.note}, _client(request))
+            return {"status": "rejected", "by": who}
+        body = None
+        if d.decision == "edit_and_approve":
+            body = dict(wo["body"])
+            if d.actions:
+                body["actions"] = [a.strip() for a in d.actions if a.strip()]
+            if d.priority:
+                wo["priority"] = d.priority
+            wo["body"] = body
+        dispatch = notify.dispatch_work_order(wo, who, isolate)
+    except Exception:
+        store.release_work_order(wo_id)   # nothing was recorded as dispatched; the order can be decided again
+        raise
+    store.decide_work_order(wo_id, "dispatched", who, d.note, body, isolate, dispatch)
+    store.add_step(wo["inv_id"], "decision", tool="operator", planner="operator",
+                   reason=f"وافق المشغّل {who} ({role}) على {wo_id}" + (" مع عزل صمام المختبر" if isolate else ""),
                    output={"work_order": wo_id, "decision": d.decision, "dispatch": dispatch})
     store.update_investigation(wo["inv_id"], status="dispatched")
-    return {"status": "dispatched", "dispatch": dispatch}
+    store.audit("decision", who, role, wo_id, True, {"decision": d.decision, "isolate_valve": isolate}, _client(request))
+    return {"status": "dispatched", "by": who, "dispatch": dispatch}
 
 
 class Outcome(BaseModel):
-    field_result: str  # leak_found | no_leak | sensor_fault_confirmed | other
-    notes: str = ""
+    field_result: str = Field(..., pattern=r"^(leak_found|no_leak|sensor_fault_confirmed|other)$")
+    notes: str = Field("", max_length=1000)
 
 
 @app.post("/work_orders/{wo_id}/outcome")
-def outcome(wo_id: str, o: Outcome):
+def outcome(wo_id: str, o: Outcome, request: Request, sess: dict = Depends(operator)):
     wo = store.get_work_order(wo_id)
     if not wo:
         raise HTTPException(404, "work order not found")
@@ -142,11 +229,77 @@ def outcome(wo_id: str, o: Outcome):
     predicted = {"verdict": wo["body"].get("verdict"), "confidence": wo["body"].get("confidence"),
                  "energy_kwh": (wo["body"].get("energy") or {}).get("energy_associated_kwh")}
     store.add_outcome(wo_id, wo["inv_id"], predicted, o.field_result, o.notes)
-    store.add_step(wo["inv_id"], "outcome", tool="log_outcome", reason=f"نتيجة الفحص الميداني: {o.field_result}",
+    store.add_step(wo["inv_id"], "outcome", tool="log_outcome", planner="operator",
+                   reason=f"نتيجة الفحص الميداني ({sess['sub']}): {o.field_result}",
                    output={"predicted": predicted, "verified": o.field_result, "notes": o.notes})
+    store.audit("outcome", sess["sub"], sess["role"], wo_id, True, {"field_result": o.field_result}, _client(request))
     return {"ok": True}
 
 
 @app.get("/outcomes")
-def outcomes():
+def outcomes(_: dict = Depends(viewer)):
     return store.list_outcomes()
+
+
+@app.get("/audit_log")
+def audit_log(limit: int = 100, _: dict = Depends(supervisor)):
+    return store.list_audit(max(1, min(limit, 500)))
+
+
+# ------------------------------------------------------------------ lab rig (supervisor only, via ops token)
+def _ops(method: str, url: str, **kw):
+    if not auth.strong(config.OPS_TOKEN):
+        raise HTTPException(503, "device control is not configured (AQUAGUARD_OPS_TOKEN)")
+    try:
+        r = requests.request(method, url, headers={"X-Ops-Token": config.OPS_TOKEN}, timeout=10, **kw)
+    except requests.RequestException as exc:
+        raise HTTPException(502, f"service unavailable: {exc.__class__.__name__}") from None
+    if r.status_code >= 400:
+        try:
+            detail = r.json().get("detail")
+        except ValueError:
+            detail = r.text[:200]
+        raise HTTPException(r.status_code, detail)
+    return r.json()
+
+
+class ManualCommand(BaseModel):
+    command: str = Field(..., pattern=r"^(open_valve|close_valve|clear)$")
+    note: str = Field("", max_length=200)
+
+
+@app.post("/lab/command")
+def lab_command(c: ManualCommand, request: Request, sess: dict = Depends(supervisor)):
+    res = _ops("POST", f"{config.TELEMETRY_URL}/device/lab-01/commands",
+               json={"command": c.command, "payload": {"by": sess["sub"], "note": c.note},
+                     "request_id": f"manual:{uuid.uuid4().hex}", "requested_by": sess["sub"]})
+    store.audit("lab_command", sess["sub"], sess["role"], c.command, True, res, _client(request))
+    return res
+
+
+@app.post("/lab/calibrate")
+def lab_calibrate(request: Request, minutes: float = 2.0, sess: dict = Depends(supervisor)):
+    res = _ops("POST", f"{config.FORECAST_URL}/lab/calibrate", params={"minutes": minutes})
+    store.audit("lab_calibrate", sess["sub"], sess["role"], "lab-01", True, res, _client(request))
+    return res
+
+
+class FaultReq(BaseModel):
+    sensor: str = Field(..., pattern=r"^[A-Za-z0-9_]{1,20}$")
+    kind: str = Field(..., pattern=r"^(stuck|spike|dropout|offset)$")
+    start: str = Field(..., max_length=19)
+    end: str = Field(..., max_length=19)
+
+
+@app.post("/faults")
+def add_fault(f: FaultReq, request: Request, sess: dict = Depends(supervisor)):
+    res = _ops("POST", f"{config.TELEMETRY_URL}/faults", json=f.model_dump())
+    store.audit("fault_injected", sess["sub"], sess["role"], f.sensor, True, f.model_dump(), _client(request))
+    return res
+
+
+@app.delete("/faults")
+def clear_faults(request: Request, sess: dict = Depends(supervisor)):
+    res = _ops("DELETE", f"{config.TELEMETRY_URL}/faults")
+    store.audit("faults_cleared", sess["sub"], sess["role"], None, True, None, _client(request))
+    return res

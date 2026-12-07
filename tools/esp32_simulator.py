@@ -12,6 +12,8 @@ Run:  python tools/esp32_simulator.py [--url http://127.0.0.1:8101]
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
 import json
 import random
 import sys
@@ -34,12 +36,28 @@ def scenario() -> str:
         return "normal"
 
 
+def verify(c: dict, token: str, last_id: int) -> str | None:
+    """Same checks as the firmware: authentic (HMAC), not expired, not seen before. Returns a refusal reason."""
+    msg = f"{c['id']}|lab-01|{c['command']}|{c.get('expires', 0)}".encode()
+    good = hmac.new(token.encode(), msg, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(good, str(c.get("sig", ""))):
+        return "bad signature"
+    if c.get("expires", 0) and c["expires"] < time.time():
+        return "expired"
+    if c["id"] <= last_id:
+        return "replayed"
+    return None
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default=config.TELEMETRY_URL)
     ap.add_argument("--period", type=float, default=2.0)
     args = ap.parse_args()
+    if not config.DEVICE_TOKEN:
+        sys.exit("AQUAGUARD_DEVICE_TOKEN is not set in .env - run: python scripts/manage_operators.py init")
     headers = {"X-Device-Token": config.DEVICE_TOKEN}
+    last_id = 0
     valve_open, indicator = 1, None
     base, t = 6.0, 0
     stuck_value = None
@@ -67,6 +85,13 @@ def main() -> None:
             if t % 3 == 0:
                 cmds = requests.get(f"{args.url}/device/lab-01/commands", headers=headers, timeout=5).json()["commands"]
                 for c in cmds:
+                    refused = verify(c, config.DEVICE_TOKEN, last_id)
+                    if refused:
+                        print(f"command {c.get('id')} refused: {refused}")
+                        requests.post(f"{args.url}/device/lab-01/ack", json={"id": c["id"], "result": "rejected"},
+                                      headers=headers, timeout=5)
+                        continue
+                    last_id = c["id"]
                     if c["command"] == "close_valve":
                         valve_open = 0
                     elif c["command"] == "open_valve":
@@ -75,7 +100,9 @@ def main() -> None:
                         indicator = c["payload"].get("wo")
                     elif c["command"] == "clear":
                         indicator = None
-                    print(f"command received: {c['command']} {c['payload']}  -> valve_open={valve_open} indicator={indicator}")
+                    print(f"command executed: {c['command']} {c['payload']}  -> valve_open={valve_open} indicator={indicator}")
+                    requests.post(f"{args.url}/device/lab-01/ack", json={"id": c["id"], "result": "done"},
+                                  headers=headers, timeout=5)
         except requests.RequestException as exc:
             print("telemetry unreachable:", exc.__class__.__name__)
         t += 1

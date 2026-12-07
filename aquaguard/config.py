@@ -29,7 +29,13 @@ ANTHROPIC_ESCALATION_MODEL = os.getenv("AQUAGUARD_ESCALATION_MODEL", "claude-son
 AGENT_MODE = os.getenv("AQUAGUARD_AGENT_MODE", "auto")  # auto | llm | offline
 MAX_AGENT_STEPS = int(os.getenv("AQUAGUARD_MAX_STEPS", "24"))
 
-DEVICE_TOKEN = os.getenv("AQUAGUARD_DEVICE_TOKEN", "change-me-lab-token")
+# Secrets have NO defaults. Missing or weak values disable the feature (fail closed).
+# setup.bat / `python scripts/manage_operators.py init` generate random values into .env.
+DEVICE_TOKEN = os.getenv("AQUAGUARD_DEVICE_TOKEN", "").strip()   # shared with the ESP32 (firmware config.h)
+OPS_TOKEN = os.getenv("AQUAGUARD_OPS_TOKEN", "").strip()         # agent service -> telemetry command queue only
+SECRET_KEY = os.getenv("AQUAGUARD_SECRET_KEY", "").strip()       # signs operator session tokens
+OPERATORS_FILE = Path(os.getenv("AQUAGUARD_OPERATORS_FILE", str(DATA_DIR / "operators.json")))
+COMMAND_TTL_SECONDS = int(os.getenv("AQUAGUARD_COMMAND_TTL", "120"))  # undelivered device commands expire
 NTFY_TOPIC = os.getenv("NTFY_TOPIC", "").strip()
 NTFY_SERVER = os.getenv("NTFY_SERVER", "https://ntfy.sh").rstrip("/")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()

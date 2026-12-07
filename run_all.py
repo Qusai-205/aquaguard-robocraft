@@ -44,6 +44,9 @@ def main() -> None:
     if not (ROOT / "data" / "telemetry.db").exists() or not (ROOT / "models" / "forecast_A.joblib").exists():
         print("Data or models missing. Run first:\n  python scripts/prepare_data.py\n  python scripts/train_forecast.py")
         sys.exit(1)
+    # Fail closed, but help: generate missing local secrets / first accounts instead of using defaults.
+    subprocess.run([PY, "scripts/manage_operators.py", "init"], cwd=ROOT, check=True)
+    creds = ROOT / "data" / "demo_credentials.txt"
     logs = ROOT / "logs"
     logs.mkdir(exist_ok=True)
     env = os.environ.copy()

@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS work_orders (
     status TEXT, created_at TEXT, decided_at TEXT, operator TEXT, decision_note TEXT,
     isolate_valve INTEGER DEFAULT 0, dispatch TEXT
 );
+CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, event TEXT, actor TEXT, role TEXT, target TEXT,
+    ok INTEGER, detail TEXT, client TEXT
+);
 CREATE TABLE IF NOT EXISTS outcomes (
     id INTEGER PRIMARY KEY AUTOINCREMENT, wo_id TEXT, inv_id TEXT, predicted TEXT,
     field_result TEXT, notes TEXT, created_at TEXT
@@ -49,20 +53,31 @@ def connect() -> sqlite3.Connection:
     return con
 
 
+MIGRATIONS = ["ALTER TABLE steps ADD COLUMN planner TEXT",
+              "ALTER TABLE investigations ADD COLUMN fallback_reason TEXT",
+              "ALTER TABLE investigations ADD COLUMN requested_by TEXT"]
+
+
 def init() -> None:
     with _lock, connect() as con:
         con.executescript(SCHEMA)
+        for m in MIGRATIONS:   # older evidence databases
+            try:
+                con.execute(m)
+            except sqlite3.OperationalError:
+                pass
 
 
 def _dump(v) -> str:
     return json.dumps(v, ensure_ascii=False, default=str)
 
 
-def create_investigation(goal: str, zone: str | None, as_of: str | None, mode: str, model: str | None) -> str:
+def create_investigation(goal: str, zone: str | None, as_of: str | None, mode: str, model: str | None,
+                         requested_by: str | None = None) -> str:
     inv_id = "INV-" + datetime.now().strftime("%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
     with _lock, connect() as con:
-        con.execute("INSERT INTO investigations (id, goal, zone, as_of, mode, model, status, created_at) VALUES (?,?,?,?,?,?,?,?)",
-                    (inv_id, goal, zone, as_of, mode, model, "running", now()))
+        con.execute("INSERT INTO investigations (id, goal, zone, as_of, mode, model, status, created_at, requested_by)"
+                    " VALUES (?,?,?,?,?,?,?,?,?)", (inv_id, goal, zone, as_of, mode, model, "running", now(), requested_by))
     return inv_id
 
 
@@ -80,12 +95,15 @@ def add_tokens(inv_id: str, tin: int, tout: int) -> None:
 
 
 def add_step(inv_id: str, kind: str, tool: str | None = None, reason: str | None = None, input=None, output=None,
-             error: bool = False, evidence_id: str | None = None, duration_ms: int | None = None) -> int:
+             error: bool = False, evidence_id: str | None = None, duration_ms: int | None = None,
+             planner: str | None = None) -> int:
+    """planner = who decided this step: 'claude:<model>', 'rules' (offline planner), 'auditor', 'operator', 'system'."""
     with _lock, connect() as con:
         seq = con.execute("SELECT COALESCE(MAX(seq),0)+1 FROM steps WHERE inv_id=?", (inv_id,)).fetchone()[0]
-        con.execute("INSERT INTO steps (inv_id, seq, kind, tool, evidence_id, reason, input, output, error, duration_ms, created_at)"
-                    " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                    (inv_id, seq, kind, tool, evidence_id, reason, _dump(input), _dump(output), int(error), duration_ms, now()))
+        con.execute("INSERT INTO steps (inv_id, seq, kind, tool, evidence_id, reason, input, output, error, duration_ms, created_at, planner)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (inv_id, seq, kind, tool, evidence_id, reason, _dump(input), _dump(output), int(error), duration_ms, now(),
+                     planner))
         return seq
 
 
@@ -105,7 +123,8 @@ def get_investigation(inv_id: str) -> dict | None:
 def list_investigations(limit: int = 30) -> list[dict]:
     with connect() as con:
         return [dict(r) for r in con.execute(
-            "SELECT id, goal, zone, as_of, mode, status, verdict, confidence, created_at FROM investigations "
+            "SELECT id, goal, zone, as_of, mode, model, status, verdict, confidence, fallback_reason, requested_by, created_at "
+            "FROM investigations "
             "ORDER BY created_at DESC LIMIT ?", (limit,))]
 
 
@@ -123,7 +142,7 @@ def _wo(w: dict) -> dict:
 
 
 def create_work_order(inv_id: str, zone: str, kind: str, priority: str, title: str, body: dict) -> str:
-    wo_id = "WO-" + datetime.now().strftime("%m%d%H%M%S")
+    wo_id = "WO-" + datetime.now().strftime("%m%d%H%M%S") + "-" + uuid.uuid4().hex[:4]
     with _lock, connect() as con:
         con.execute("INSERT INTO work_orders (id, inv_id, zone, kind, priority, title, body, status, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
                     (wo_id, inv_id, zone, kind, priority, title, _dump(body), "pending_approval", now()))
@@ -144,6 +163,35 @@ def list_work_orders(status: str | None = None) -> list[dict]:
         return [_wo(dict(r)) for r in con.execute(q + " ORDER BY created_at DESC", p)]
 
 
+def claim_work_order(wo_id: str, operator: str) -> bool:
+    """Atomically move a pending work order to 'processing'. Only one concurrent decision can win,
+    so a double click, a retried request or a replayed request can never dispatch twice."""
+    with _lock, connect() as con:
+        cur = con.execute("UPDATE work_orders SET status='processing', operator=? WHERE id=? AND status='pending_approval'",
+                          (operator, wo_id))
+        return cur.rowcount == 1
+
+
+def release_work_order(wo_id: str) -> None:
+    """Put a claimed order back to pending (used when dispatch raised before anything was sent)."""
+    with _lock, connect() as con:
+        con.execute("UPDATE work_orders SET status='pending_approval', operator=NULL WHERE id=? AND status='processing'", (wo_id,))
+
+
+def audit(event: str, actor: str | None, role: str | None, target: str | None, ok: bool, detail=None,
+          client: str | None = None) -> None:
+    """Security audit trail: logins, decisions, device commands, refused attempts."""
+    with _lock, connect() as con:
+        con.execute("INSERT INTO audit_log (ts, event, actor, role, target, ok, detail, client) VALUES (?,?,?,?,?,?,?,?)",
+                    (now(), event, actor, role, target, int(ok), _dump(detail), client))
+
+
+def list_audit(limit: int = 100) -> list[dict]:
+    with connect() as con:
+        return [dict(r) | {"detail": json.loads(r["detail"] or "null")}
+                for r in con.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (limit,))]
+
+
 def decide_work_order(wo_id: str, status: str, operator: str, note: str, body: dict | None, isolate_valve: bool,
                       dispatch: dict | None) -> None:
     with _lock, connect() as con:
@@ -157,7 +205,7 @@ def add_outcome(wo_id: str, inv_id: str, predicted: dict, field_result: str, not
     with _lock, connect() as con:
         con.execute("INSERT INTO outcomes (wo_id, inv_id, predicted, field_result, notes, created_at) VALUES (?,?,?,?,?,?)",
                     (wo_id, inv_id, _dump(predicted), field_result, notes, now()))
-        con.execute("UPDATE work_orders SET status='closed' WHERE id=?", (wo_id,))
+        con.execute("UPDATE work_orders SET status='closed' WHERE id=? AND status='dispatched'", (wo_id,))
 
 
 def list_outcomes() -> list[dict]:
