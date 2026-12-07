@@ -212,3 +212,35 @@ def list_outcomes() -> list[dict]:
     with connect() as con:
         return [dict(r) | {"predicted": json.loads(r["predicted"] or "{}")}
                 for r in con.execute("SELECT * FROM outcomes ORDER BY created_at DESC")]
+
+
+def stats() -> dict:
+    """Counts straight from the evidence log, for the overview page."""
+    with connect() as con:
+        q = lambda sql, *p: con.execute(sql, p).fetchall()  # noqa: E731
+        by_status = {r[0]: r[1] for r in q("SELECT status, COUNT(*) FROM investigations GROUP BY status")}
+        by_verdict = {(r[0] or "none"): r[1] for r in q("SELECT verdict, COUNT(*) FROM investigations "
+                                                         "WHERE status NOT IN ('running','failed') GROUP BY verdict")}
+        by_mode = {r[0]: r[1] for r in q("SELECT mode, COUNT(*) FROM investigations GROUP BY mode")}
+        wo = {r[0]: r[1] for r in q("SELECT status, COUNT(*) FROM work_orders GROUP BY status")}
+        last = q("SELECT id, zone, verdict, confidence, mode, finished_at FROM investigations "
+                 "WHERE status IN ('closed','awaiting_approval','dispatched') ORDER BY finished_at DESC LIMIT 5")
+        tool_calls = q("SELECT COUNT(*), SUM(error) FROM steps WHERE kind='tool'")[0]
+        return {"investigations": sum(by_status.values()), "by_status": by_status, "by_verdict": by_verdict,
+                "by_mode": by_mode, "work_orders": wo, "pending_approvals": wo.get("pending_approval", 0),
+                "tool_calls": tool_calls[0] or 0, "tool_errors": tool_calls[1] or 0,
+                "latest": [dict(zip(["id", "zone", "verdict", "confidence", "mode", "finished_at"], r)) for r in last]}
+
+
+def recent_errors(limit: int = 30) -> list[dict]:
+    with connect() as con:
+        return [dict(r) for r in con.execute(
+            "SELECT inv_id, seq, kind, tool, reason, planner, created_at FROM steps "
+            "WHERE error=1 OR kind='error' ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+def recent_steps(limit: int = 15) -> list[dict]:
+    with connect() as con:
+        return [dict(r) for r in con.execute(
+            "SELECT inv_id, seq, kind, tool, evidence_id, reason, planner, error, created_at FROM steps "
+            "ORDER BY id DESC LIMIT ?", (limit,))]

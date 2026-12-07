@@ -329,3 +329,49 @@ def clear_faults(x_ops_token: str = Header(default="")):
     con.commit()
     con.close()
     return {"ok": True}
+
+
+# --------------------------------------------------------------------------- network topology (map)
+@app.get("/network")
+def network():
+    """L-TOWN topology for the schematic map: pipe segments with their zone, sensor positions.
+    Zone-level only: the map never places a leak on a specific pipe."""
+    return _network_cached()
+
+
+def _network_cached(_cache: dict = {}):  # noqa: B006 - deliberate module-level cache
+    if "net" in _cache:
+        return _cache["net"]
+    from aquaguard import network as netmod
+    inp = config.RAW_DIR / "L-TOWN.inp"
+    if not inp.exists():
+        raise HTTPException(503, "L-TOWN.inp not found - run scripts/download_data.py")
+    net = netmod.parse_inp(inp)
+    node_zone = netmod.find_zones(net)
+    xy = net["coords"]
+    segs = []
+    for pid, p in net["pipes"].items():
+        if p["n1"] in xy and p["n2"] in xy:
+            segs.append({"id": pid, "zone": netmod.pipe_zone(net, node_zone, pid) or "SRC",
+                         "x": [xy[p["n1"]][0], xy[p["n2"]][0]], "y": [xy[p["n1"]][1], xy[p["n2"]][1]]})
+    zones = analytics.load_zones()
+    sensors = []
+    for z, info in zones.items():
+        if z == "LAB":
+            continue
+        for s in info.get("pressure_sensors", []):
+            if s in xy:
+                sensors.append({"id": s, "zone": z, "kind": "pressure", "x": xy[s][0], "y": xy[s][1]})
+        for s in info.get("flow_sensors", []) + info.get("level_sensors", []):
+            link = net["pipes"].get(s) or net["pumps"].get(s)
+            if link and link["n1"] in xy and link["n2"] in xy:
+                sensors.append({"id": s, "zone": z, "kind": "flow", "x": (xy[link["n1"]][0] + xy[link["n2"]][0]) / 2,
+                                "y": (xy[link["n1"]][1] + xy[link["n2"]][1]) / 2})
+            elif s in xy:
+                sensors.append({"id": s, "zone": z, "kind": "level", "x": xy[s][0], "y": xy[s][1]})
+    special = [{"id": k, "kind": "reservoir", "x": xy[k][0], "y": xy[k][1]} for k in net["reservoirs"] if k in xy]
+    special += [{"id": k, "kind": "tank", "x": xy[k][0], "y": xy[k][1]} for k in net["tanks"] if k in xy]
+    _cache["net"] = {"source": "BattLeDIM L-TOWN.inp (simulated benchmark network)", "pipes": segs,
+                     "sensors": sensors, "special": special,
+                     "zone_counts": {z: sum(1 for s in segs if s["zone"] == z) for z in {s["zone"] for s in segs}}}
+    return _cache["net"]

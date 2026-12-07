@@ -303,3 +303,36 @@ def clear_faults(request: Request, sess: dict = Depends(supervisor)):
     res = _ops("DELETE", f"{config.TELEMETRY_URL}/faults")
     store.audit("faults_cleared", sess["sub"], sess["role"], None, True, None, _client(request))
     return res
+
+
+# ------------------------------------------------------------------ overview / health
+@app.get("/stats")
+def stats(_: dict = Depends(viewer)):
+    return store.stats()
+
+
+@app.get("/activity")
+def activity(limit: int = 15, _: dict = Depends(viewer)):
+    return store.recent_steps(max(1, min(limit, 100)))
+
+
+@app.get("/errors")
+def errors(limit: int = 30, _: dict = Depends(viewer)):
+    return store.recent_errors(max(1, min(limit, 200)))
+
+
+@app.post("/llm/check")
+def llm_check(request: Request, sess: dict = Depends(supervisor)):
+    """Verify that the Claude API is reachable with the configured credentials. Uses the models
+    endpoint (no tokens generated). Never returns or logs the key."""
+    if not config.has_llm_credentials():
+        return {"verified": False, "reason": "no credentials configured"}
+    try:
+        import anthropic
+        client = anthropic.Anthropic(max_retries=0, timeout=10)
+        m = client.models.retrieve(config.ANTHROPIC_MODEL)
+        res = {"verified": True, "model": m.id, "checked_at": store.now()}
+    except Exception as exc:  # noqa: BLE001
+        res = {"verified": False, "reason": f"{exc.__class__.__name__}", "checked_at": store.now()}
+    store.audit("llm_check", sess["sub"], sess["role"], config.ANTHROPIC_MODEL, res["verified"], res, _client(request))
+    return res
