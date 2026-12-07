@@ -27,6 +27,7 @@ from . import config
 ROLES = {"demo": 0, "viewer": 1, "operator": 2, "supervisor": 3}
 ACCOUNT_ROLES = ("viewer", "operator", "supervisor")
 DEMO_PREFIX = "demo-"
+GUEST_ADMIN_PREFIX = "guest-admin-"     # password-free supervisor sessions (config.OPEN_ADMIN)
 PBKDF2_ROUNDS = 240_000
 SESSION_SECONDS = 8 * 3600
 MAX_FAILED = 5
@@ -82,8 +83,8 @@ def verify_password(password: str, stored: str) -> bool:
 def add_operator(username: str, role: str, password: str) -> None:
     if role not in ACCOUNT_ROLES:
         raise ValueError(f"role must be one of {list(ACCOUNT_ROLES)}")
-    if username.lower().startswith(DEMO_PREFIX):
-        raise ValueError(f"usernames starting with '{DEMO_PREFIX}' are reserved for anonymous demo sessions")
+    if username.lower().startswith((DEMO_PREFIX, GUEST_ADMIN_PREFIX)):
+        raise ValueError(f"usernames starting with '{DEMO_PREFIX}' or '{GUEST_ADMIN_PREFIX}' are reserved for sessions without an account")
     if len(password) < 10:
         raise ValueError("password must be at least 10 characters")
     if not username.replace("_", "").replace("-", "").replace(".", "").isalnum() or not 2 <= len(username) <= 40:
@@ -146,6 +147,11 @@ def read_token(token: str) -> dict:
         if not str(payload.get("sub", "")).startswith(DEMO_PREFIX):
             raise AuthError(401, "invalid session token")
         return payload
+    if str(payload.get("sub", "")).startswith(GUEST_ADMIN_PREFIX):
+        # password-free admin session: valid only while open admin is switched on, and only as supervisor
+        if not config.OPEN_ADMIN or payload.get("role") != "supervisor":
+            raise AuthError(401, "password-free admin access is switched off; log in with an account")
+        return payload
     op = load_operators().get(payload.get("sub"))
     if not op or not op.get("active", True):
         raise AuthError(401, "operator no longer active")
@@ -178,6 +184,19 @@ def issue_demo_session() -> dict:
     sub = DEMO_PREFIX + secrets.token_hex(6)
     return {"token": issue_token(sub, "demo", ttl=config.DEMO_SESSION_SECONDS), "username": sub, "role": "demo",
             "expires_in": config.DEMO_SESSION_SECONDS}
+
+
+def issue_guest_admin_session() -> dict:
+    if not config.OPEN_ADMIN:
+        raise AuthError(403, "password-free admin access is switched off on this server")
+    sub = GUEST_ADMIN_PREFIX + secrets.token_hex(4)
+    return {"token": issue_token(sub, "supervisor", ttl=config.GUEST_ADMIN_SECONDS), "username": sub,
+            "role": "supervisor", "expires_in": config.GUEST_ADMIN_SECONDS}
+
+
+def is_guest(sub: str | None) -> bool:
+    """Sessions without an account (public demo and password-free admin): they share the quota limits."""
+    return str(sub or "").startswith((DEMO_PREFIX, GUEST_ADMIN_PREFIX))
 
 
 def require(authorization: str | None, min_role: str) -> dict:

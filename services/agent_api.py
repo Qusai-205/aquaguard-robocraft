@@ -79,7 +79,7 @@ _demo_sessions: dict[str, list[float]] = {}
 
 
 def demo_limits() -> dict:
-    return {"enabled": config.PUBLIC_DEMO, "session_hours": round(config.DEMO_SESSION_SECONDS / 3600, 1),
+    return {"enabled": config.PUBLIC_DEMO, "open_admin": config.OPEN_ADMIN, "session_hours": round(config.DEMO_SESSION_SECONDS / 3600, 1),
             "max_running_all_visitors": config.DEMO_MAX_RUNNING, "per_session": config.DEMO_MAX_PER_SESSION,
             "per_visitor_per_hour": config.DEMO_MAX_PER_CLIENT_HOUR, "daily_runs": config.DEMO_DAILY_RUNS,
             "daily_gemini_runs": config.DEMO_GEMINI_DAILY_RUNS, "daily_gemini_tokens": config.DEMO_GEMINI_DAILY_TOKENS,
@@ -183,10 +183,30 @@ def demo_session(request: Request):
     return res
 
 
+@app.post("/auth/open_admin")
+def open_admin_session(request: Request):
+    """Password-free supervisor session (only while AQUAGUARD_OPEN_ADMIN is on). Audited, rate-limited per visitor."""
+    who = _visitor(request)
+    key = "admin:" + who
+    with _demo_lock:
+        recent = [t for t in _demo_sessions.get(key, []) if time.time() - t < 3600]
+        if len(recent) >= config.DEMO_SESSIONS_PER_CLIENT_HOUR:
+            _demo_sessions[key] = recent
+            store.audit("open_admin_refused", None, "supervisor", None, False, "rate limit", who)
+            raise HTTPException(429, "too many admin sessions from this visitor; try again later")
+        _demo_sessions[key] = recent + [time.time()]
+    try:
+        res = auth.issue_guest_admin_session()
+    except auth.AuthError as exc:
+        raise HTTPException(exc.status, exc.detail) from None
+    store.audit("open_admin_session", res["username"], "supervisor", None, True, None, who)
+    return res
+
+
 @app.get("/demo/limits")
 def get_demo_limits(sess: dict = Depends(demo)):
     out = {"limits": demo_limits()}
-    if sess["role"] == "demo":
+    if auth.is_guest(sess["sub"]):
         out["usage"] = store.demo_usage(sess["sub"], None)
     return out
 
@@ -217,6 +237,7 @@ def _run(inv_id, goal, as_of, zone, mode, allow_fallback, demo_slot=False):
 @app.post("/investigations")
 def start(req: InvestigationRequest, request: Request, sess: dict = Depends(demo)):
     is_demo = sess["role"] == "demo"
+    limited = auth.is_guest(sess["sub"])     # visitors and password-free admins share the quota limits
     if sess["role"] == "viewer":
         store.audit("access_denied", sess["sub"], "viewer", "POST /investigations", False, None, _client(request))
         raise HTTPException(403, "role 'viewer' cannot do this (needs operator)")
@@ -233,20 +254,20 @@ def start(req: InvestigationRequest, request: Request, sess: dict = Depends(demo
             raise HTTPException(422, "as_of must look like 2019-04-05 12:00") from exc
         if not (datetime(2018, 1, 12) <= as_of <= datetime(2019, 12, 31, 23, 0)):
             raise HTTPException(422, "as_of must be between 2018-01-12 and 2019-12-31 (BattLeDIM data range)")
-    if is_demo and (req.mode or "").lower() in ("llm", "claude"):
+    if limited and (req.mode or "").lower() in ("llm", "claude"):
         raise HTTPException(403, "Claude is not offered in the public demo (paid API); use gemini or offline")
     mode = resolve_mode(req.mode)
-    if is_demo and mode == "llm":          # auto resolved to Claude: the demo never spends paid credits
+    if limited and mode == "llm":          # auto resolved to Claude: the demo never spends paid credits
         mode = "offline"
     visitor = _visitor(request)
     demo_slot = False
     # check-and-create is atomic for demo requests, so parallel requests cannot slip past a limit
-    with (_demo_lock if is_demo else contextlib.nullcontext()):
-        if is_demo:
+    with (_demo_lock if limited else contextlib.nullcontext()):
+        if limited:
             why = _demo_refusal(mode, store.demo_usage(sess["sub"], visitor))
             if why or not _demo_running.acquire(blocking=False):
                 why = why or f"{config.DEMO_MAX_RUNNING} demo investigations are already running; try again in a minute"
-                store.audit("demo_limit", sess["sub"], "demo", None, False, {"reason": why, "mode": mode}, visitor)
+                store.audit("demo_limit", sess["sub"], sess["role"], None, False, {"reason": why, "mode": mode}, visitor)
                 raise HTTPException(429, why)
             demo_slot = True
         if not _running.acquire(blocking=False):
@@ -256,7 +277,7 @@ def start(req: InvestigationRequest, request: Request, sess: dict = Depends(demo
         try:
             inv_id = store.create_investigation(req.goal, zone, str(as_of) if as_of else "live", mode,
                                                 model_for(mode), sess["sub"], scope="demo" if is_demo else "ops",
-                                                client=visitor if is_demo else None)
+                                                client=visitor if limited else None)
         except Exception:
             _running.release()
             if demo_slot:
@@ -275,7 +296,7 @@ def start(req: InvestigationRequest, request: Request, sess: dict = Depends(demo
             _demo_running.release()
         raise
     store.audit("investigation_started", sess["sub"], sess["role"], inv_id, True, {"zone": zone, "mode": mode},
-                visitor if is_demo else _client(request))
+                visitor if limited else _client(request))
     return {"id": inv_id, "mode": mode, "status": "running", "public_demo": is_demo}
 
 

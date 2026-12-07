@@ -50,6 +50,7 @@ def go_to(page: str, **state):
 # =========================================================================================== sidebar
 health, _ = api("GET", f"{AGENT}/health", timeout=4)
 DEMO_ON = bool(health and (health.get("public_demo") or {}).get("enabled"))
+OPEN_ADMIN = bool(health and (health.get("public_demo") or {}).get("open_admin"))
 # Visitors land straight in the command center with an anonymous demo session (lowest role, enforced by the
 # agent service). Operators and supervisors use the separate administrative login below.
 if not st.session_state.get("token") and DEMO_ON and not st.session_state.get("demo_refused"):
@@ -58,6 +59,18 @@ if not st.session_state.get("token") and DEMO_ON and not st.session_state.get("d
         st.session_state.update(token=_d["token"], user=_d["username"], role="demo")
     else:
         st.session_state["demo_refused"] = _e
+
+
+def open_admin_button():
+    """Password-free admin (team decision): one click gives a supervisor session, audited under guest-admin-*."""
+    if st.button("🔓 دخول الإدارة (بدون كلمة مرور)", type="primary", width="stretch", key="open_admin"):
+        res, err = api("POST", f"{AGENT}/auth/open_admin")
+        if err:
+            st.error(err)
+        else:
+            st.session_state.update(token=res["token"], user=res["username"], role=res["role"])
+            st.rerun()
+    st.caption("صلاحية مشرف كاملة: موافقة، وإرسال، وصمام المختبر، وأعطال. كل قرار يُسجَّل باسم الجلسة في سجل التدقيق.")
 
 
 def admin_login_form():
@@ -81,8 +94,13 @@ with st.sidebar:
     if st.session_state.get("role") == "demo":
         st.markdown(f"{pill('👁️ زائر · عرض عام', C['cyan'])}", unsafe_allow_html=True)
         st.caption("بدون كلمة مرور. يمكنك تشغيل تحقيقات محدودة ورؤية الأدوات والأدلة والمدقق، لا الموافقة ولا التحكم.")
-        with st.expander("🔐 دخول الإدارة (مشغّل / مشرف)"):
-            admin_login_form()
+        if OPEN_ADMIN:
+            open_admin_button()
+            with st.expander("🔐 دخول بحساب (اسم وكلمة مرور)"):
+                admin_login_form()
+        else:
+            with st.expander("🔐 دخول الإدارة (مشغّل / مشرف)"):
+                admin_login_form()
     elif st.session_state.get("token"):
         st.markdown(f"{pill('👤 ' + st.session_state['user'], C['cyan'])} {pill(st.session_state['role'], C['green'])}",
                     unsafe_allow_html=True)
@@ -91,6 +109,8 @@ with st.sidebar:
                 st.session_state.pop(k, None)
             st.rerun()
     else:
+        if OPEN_ADMIN:
+            open_admin_button()
         st.markdown("**🔐 دخول الإدارة (مشغّل / مشرف)**")
         admin_login_form()
     st.divider()

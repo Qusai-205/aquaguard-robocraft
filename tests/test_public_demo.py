@@ -259,3 +259,58 @@ def test_global_concurrency_cap_under_parallel_requests(system, monkeypatch):
 def test_viewer_account_still_cannot_start_investigations(system):
     r = system["agent"].post("/investigations", headers=system["login"]("view"), json=LEAK)
     assert r.status_code == 403
+
+
+# ============================================================ password-free admin (team decision, AQUAGUARD_OPEN_ADMIN)
+def guest_admin(system, visitor: str | None = None) -> dict:
+    vis = visitor or ("t-" + uuid.uuid4().hex[:10])
+    r = system["agent"].post("/auth/open_admin", headers={"X-AquaGuard-Visitor": vis})
+    assert r.status_code == 200, r.text
+    assert r.json()["role"] == "supervisor" and r.json()["username"].startswith("guest-admin-")
+    return {"Authorization": f"Bearer {r.json()['token']}", "X-AquaGuard-Visitor": vis}
+
+
+def test_open_admin_gives_an_audited_supervisor_session_without_password(system):
+    h = guest_admin(system)
+    me = system["agent"].get("/auth/me", headers=h).json()
+    assert me["role"] == "supervisor"
+    log = system["agent"].get("/audit_log", headers=h)
+    assert log.status_code == 200
+    assert any(e["event"] == "open_admin_session" and e["actor"] == me["username"] for e in log.json())
+
+
+def test_guest_admin_decisions_are_recorded_under_its_session_name(system):
+    h = guest_admin(system)
+    r = system["agent"].post("/investigations", headers=h, json=LEAK)
+    assert r.status_code == 200 and r.json()["id"].startswith("INV-")
+    inv = wait(system, h, r.json()["id"])
+    wo = inv["work_orders"][0]
+    d = system["agent"].post(f"/work_orders/{wo['id']}/decision", headers=h, json={"decision": "reject", "note": "guest"})
+    assert d.status_code == 200
+    me = system["agent"].get("/auth/me", headers=h).json()["username"]
+    assert store.get_work_order(wo["id"])["operator"] == me
+
+
+def test_guest_admin_shares_quota_limits_and_cannot_use_claude(system, monkeypatch):
+    h = guest_admin(system)
+    assert system["agent"].post("/investigations", headers=h, json=LEAK | {"mode": "claude"}).status_code == 403
+    monkeypatch.setattr(config, "DEMO_MAX_PER_SESSION", 0)
+    r = system["agent"].post("/investigations", headers=h, json=LEAK)
+    assert r.status_code == 429
+
+
+def test_switching_open_admin_off_revokes_guest_sessions(system, monkeypatch):
+    h = guest_admin(system)
+    monkeypatch.setattr(config, "OPEN_ADMIN", False)
+    assert system["agent"].get("/audit_log", headers=h).status_code == 401
+    assert system["agent"].post("/auth/open_admin").status_code == 403
+    assert system["agent"].get("/audit_log", headers=system["login"]("sup")).status_code == 200   # real accounts unaffected
+
+
+def test_guest_admin_tokens_cannot_be_bent(system, tmp_path, monkeypatch):
+    # a guest-admin name with any role other than supervisor is refused (no account behind it)
+    bad = auth.issue_token("guest-admin-x", "operator")
+    assert system["agent"].get("/stats", headers={"Authorization": f"Bearer {bad}"}).status_code == 401
+    monkeypatch.setattr(config, "OPERATORS_FILE", tmp_path / "ops.json")
+    with pytest.raises(ValueError):
+        auth.add_operator("guest-admin-1", "operator", "a-long-password-1")

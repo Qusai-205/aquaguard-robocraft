@@ -154,7 +154,8 @@ def demo_usage(owner: str, client: str | None) -> dict:
     hour_ago = (datetime.now() - timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S")
     with connect() as con:
         q = lambda sql, *p: con.execute(sql, p).fetchone()  # noqa: E731
-        demo = "COALESCE(scope,'ops')='demo'"
+        # every session without an account counts: public-demo visitors and password-free admins
+        demo = "(COALESCE(scope,'ops')='demo' OR requested_by LIKE 'guest-admin-%')"
         return {
             "running_all": q(f"SELECT COUNT(*) FROM investigations WHERE {demo} AND status='running'")[0],
             "running_session": q(f"SELECT COUNT(*) FROM investigations WHERE {demo} AND status='running' AND requested_by=?", owner)[0],

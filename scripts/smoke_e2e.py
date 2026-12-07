@@ -152,9 +152,12 @@ def main() -> int:
     check("forged token cannot decide (401)", r.status_code == 401)
 
     # 7b public demo (no password): runs and sees its own investigation, cannot decide, isolated from operators
-    dr = requests.post(f"{A}/auth/demo", timeout=10)
+    # each run is its own visitor, so the per-visitor hourly limit (which this script also exercises) does not
+    # carry over between runs; the header is accepted only from this machine
+    vis = {"X-AquaGuard-Visitor": "smoke-" + datetime.now().strftime("%H%M%S%f")}
+    dr = requests.post(f"{A}/auth/demo", headers=vis, timeout=10)
     if check("public demo session without password", dr.ok and dr.json().get("role") == "demo", dr.text[:80] if not dr.ok else ""):
-        dh = {"Authorization": f"Bearer {dr.json()['token']}"}
+        dh = {"Authorization": f"Bearer {dr.json()['token']}"} | vis
         dinv = investigate(dh, "حقق في تنبيهات المنطقة A وحدد إن كانت تستحق إرسال فريق صيانة", "A", "2019-01-17 06:00")
         dwo = (dinv.get("work_orders") or [{}])[0]
         check("demo run: tools + evidence + independent audit visible", dinv["id"].startswith("DEMO-")
@@ -171,6 +174,14 @@ def main() -> int:
               == [403, 403, 403])
         check("demo cannot read operator investigations (404)",
               requests.get(f"{A}/investigations/{leak['id']}", headers=dh, timeout=10).status_code == 404)
+        ga = requests.post(f"{A}/auth/open_admin", headers=vis, timeout=10)
+        if ga.status_code == 403:
+            check("password-free admin switched off (AQUAGUARD_OPEN_ADMIN=0)", True)
+        else:
+            gh_ = {"Authorization": f"Bearer {ga.json()['token']}"}
+            check("password-free admin: supervisor session, audited",
+                  ga.ok and ga.json()["role"] == "supervisor"
+                  and any(e["event"] == "open_admin_session" for e in requests.get(f"{A}/audit_log", headers=gh_, timeout=10).json()))
         check("operators' queue excludes demo runs", dinv["id"] not in
               {i["id"] for i in requests.get(f"{A}/investigations?limit=200", headers=op, timeout=10).json()})
 

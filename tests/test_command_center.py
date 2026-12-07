@@ -95,7 +95,7 @@ def test_dashboard_opens_directly_as_public_demo_visitor(dash):
     at = dash().run()
     assert not at.exception
     assert at.session_state["role"] == "demo" and at.session_state["user"].startswith("demo-")
-    assert any("دخول الإدارة" in e.label for e in at.expander)     # separate, clearly labelled admin login
+    assert any("دخول الإدارة" in b.label for b in at.button)       # separate, clearly labelled admin entry
     assert any("وضع العرض العام" in m.value for m in at.markdown)
 
 
@@ -193,3 +193,11 @@ def test_health_page_shows_gemini_status_without_claiming_connection(dash, monke
     html = " ".join(m.value for m in at.markdown)
     assert "Gemini API (Free Tier)" in html and "لا يوجد مفتاح" in html
     assert "متصل ✅" not in html
+
+
+def test_admin_button_enters_without_password(dash):
+    at = dash().run()
+    next(b for b in at.button if "دخول الإدارة (بدون كلمة مرور)" in b.label).click()
+    at.run()
+    assert not at.exception
+    assert at.session_state["role"] == "supervisor" and at.session_state["user"].startswith("guest-admin-")
