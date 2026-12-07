@@ -1,0 +1,103 @@
+# Clean-environment check (manual): fresh Windows and Ubuntu machines install AquaGuard from
+# scratch exactly as the README says, start every service with the ESP32 simulator, and run the
+# end-to-end check (scripts/smoke_e2e.py) against the running system. Uses NO secrets: the agent
+# runs with the offline rule planner (the clearly labelled backup demo).
+#
+# Tests a chosen branch of THIS repository without merging it. workflow_dispatch only (write
+# access required), no pull_request triggers, read-only token, no persisted credentials.
+name: Clean install
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch of this repository to install and test"
+        required: true
+        default: "fix/competition-reliability"
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    if: github.repository == 'Qusai-205/aquaguard-robocraft'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Validate branch name
+        shell: bash
+        env:
+          REF: ${{ inputs.ref }}
+        run: '[[ "$REF" =~ ^[A-Za-z0-9._/-]+$ && "$REF" != *..* ]] || { echo "invalid branch name"; exit 1; }'
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup from scratch (Windows - setup.bat)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: call setup.bat
+
+      - name: Setup from scratch (Ubuntu - README manual steps)
+        if: runner.os != 'Windows'
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          cp .env.example .env
+          .venv/bin/python scripts/manage_operators.py init
+          .venv/bin/python scripts/download_data.py
+          .venv/bin/python scripts/prepare_data.py
+          .venv/bin/python scripts/train_forecast.py
+
+      - name: Start everything with the simulator (Windows - start.bat --sim)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Start-Process -FilePath cmd.exe -ArgumentList '/c','start.bat --sim > logs_run_all.txt 2>&1' -WindowStyle Hidden
+
+      - name: Start everything with the simulator (Ubuntu)
+        if: runner.os != 'Windows'
+        run: nohup env PYTHONUTF8=1 .venv/bin/python -u run_all.py --sim > logs_run_all.txt 2>&1 &
+
+      - name: Wait for the four services and the dashboard
+        shell: bash
+        run: |
+          for i in $(seq 1 90); do
+            ok=0
+            for p in 8100 8101 8102; do curl -sf "http://127.0.0.1:$p/health" > /dev/null && ok=$((ok+1)); done
+            curl -sf http://127.0.0.1:8501 > /dev/null && ok=$((ok+1))
+            [ "$ok" = 4 ] && { echo "all 4 up after $((i*2))s"; exit 0; }
+            sleep 2
+          done
+          echo "services did not come up"; cat logs_run_all.txt || true; exit 1
+
+      - name: End-to-end check against the running system
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then PY=.venv/Scripts/python; else PY=.venv/bin/python; fi
+          $PY scripts/smoke_e2e.py
+          cat docs/e2e_results.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clean-install-${{ matrix.os }}
+          path: |
+            docs/e2e_results.md
+            logs_run_all.txt
+            logs/
+          if-no-files-found: warn
+          retention-days: 30
