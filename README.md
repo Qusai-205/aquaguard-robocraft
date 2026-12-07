@@ -36,7 +36,16 @@ python scripts/prepare_data.py
 python scripts/train_forecast.py
 ```
 
-لتفعيل Claude ضع المفتاح في `.env` (`ANTHROPIC_API_KEY=...`) أو سجّل الدخول مرة بـ `ant auth login`.
+### مزوّد الوكيل (اختر واحداً أو أكثر)
+
+| المزوّد | الإعداد في `.env` المحلي فقط | ملاحظة |
+|---|---|---|
+| ✨ **Gemini (Free Tier)** | `GEMINI_API_KEY=` مفتاح جديد من https://aistudio.google.com/apikey | الافتراضي في الوضع التلقائي إذا وُجد المفتاح. التفاصيل والتحقق في [docs/GEMINI.md](docs/GEMINI.md) |
+| 🤖 **Claude** | `ANTHROPIC_API_KEY=` (أو `ant auth login`) | |
+| ⚙️ **قواعد** | لا شيء | يعمل دائماً بدون إنترنت، وموسوم بوضوح |
+
+لا تلصق أي مفتاح في محادثة أو كود أو لقطة شاشة أو commit. ملف `.env` مستثنى من Git.
+بعد التشغيل: صفحة **🩺 صحة النظام** ← «✨ تحقّق من اتصال Gemini». لا تظهر «متصل» إلا بعد نجاح طلب حقيقي.
 
 ## 3) التشغيل
 
@@ -89,7 +98,7 @@ curl -H "Authorization: Bearer <token>" localhost:8100/investigations/<id>
 ## 6) الاختبارات والتقييم
 
 ```bash
-python -m pytest -q             # 71 اختباراً (أقل من دقيقة، بدون شبكة وبدون مفتاح)
+python -m pytest -q             # 94 اختباراً (حوالي دقيقة، بدون شبكة وبدون مفتاح)
 python scripts/evaluate.py      # التقييم على BattLeDIM 2019 (حوالي 3–5 دقائق)
 python scripts/llm_trials.py    # تجارب Claude الحقيقية: 8 أهداف، والاحتياطي معطّل (يحتاج مفتاحاً)
 ```
@@ -99,6 +108,7 @@ python scripts/llm_trials.py    # تجارب Claude الحقيقية: 8 أهدا
 | `tests/test_core.py` | معادلات الطاقة، وقواعد المدقق، ورفض البيانات المستقبلية، واختلاف المخرجات باختلاف المدخلات |
 | `tests/test_integration.py` | تحقيق كامل عبر الواجهات والأدوات الخارجية، والتحقق من الأدلة، والموافقة والإرسال، والدخول والأدوار، وتوقيع أوامر الجهاز ومنع تكرارها وانتهاؤها، والطلبات المتزامنة، والمدخلات الغريبة، وتعطل خدمة |
 | `tests/test_llm_loop.py` | حلقة أدوات Claude بعميل وهمي: اختيار الأدوات ومدخلاتها، ورفض المدقق ثم إعادة المحاولة، والتصعيد، وتعطل الـ API مع وسم الاحتياطي، والوضع الصارم |
+| `tests/test_gemini_agent.py` | حلقة Gemini بعميل وهمي مبني على أنواع الـ SDK: تحليل استدعاءات الدوال، والاستدعاءات المتتالية والمتوازية، والمدخلات الخاطئة، ورفض المدقق والتعافي، والأدلة الناقصة، و429 والحصة والمفتاح غير الصالح والمهلة، والموافقة البشرية، ووسم الاحتياطي، وعدم تسرب المفتاح. ليست نتائج Gemini حقيقية |
 | `tests/test_command_center.py` | الصفحات السبع تُرسم دون أخطاء (Streamlit AppTest على الخدمات الحقيقية)، والأدوار في الواجهة (viewer لا يبدأ ولا يقرر، operator لا يتحكم بالصمام)، ورفض هدف فارغ في تحدي المحكّم، وخريطة على مستوى المنطقة فقط، وإحصاءات تطابق سجل الأدلة، والثيم وRTL |
 
 النتائج محفوظة في `docs/evaluation_results.json`، ومشروحة في [docs/TECHNICAL.md](docs/TECHNICAL.md). تقرير الجاهزية في [docs/READINESS.md](docs/READINESS.md).
@@ -116,6 +126,7 @@ python scripts/llm_trials.py    # تجارب Claude الحقيقية: 8 أهدا
 - الموافقات المتزامنة أو المكررة لا تُرسل الأمر إلا مرة واحدة.
 - أوامر الجهاز موقّعة، وتنتهي صلاحيتها، وتُسلَّم مرة واحدة، والجهاز يرفض المكرر منها.
 - كل دخول وقرار وأمر جهاز ومحاولة مرفوضة يُسجَّل في سجل التدقيق.
+- مفاتيح Gemini وClaude تُقرأ من البيئة فقط. لا تُعرض في الواجهة ولا تُسجَّل، وتُحذف من رسائل الأخطاء قبل حفظها.
 
 ## 9) هيكل المستودع
 
@@ -127,6 +138,6 @@ app/            dashboard.py: واجهة المشغّل (Streamlit)
 firmware/       aquaguard_lab/: كود ESP32
 tools/          esp32_simulator.py
 scripts/        download_data / prepare_data / train_forecast / evaluate / llm_trials / manage_operators / build_docs
-tests/          test_core / test_integration / test_llm_loop / test_command_center
+tests/          test_core / test_integration / test_llm_loop / test_gemini_agent / test_command_center
 docs/           TECHNICAL.md، DATA_STATEMENT.md، HARDWARE.md، DEMO_SCRIPT.md، SECURITY.md، READINESS.md
 ```
