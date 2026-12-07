@@ -91,11 +91,78 @@ def dash(system, monkeypatch):
     return make
 
 
-def test_dashboard_starts_logged_out(dash):
+def test_dashboard_opens_with_full_access_only_when_opted_in(dash, monkeypatch):
+    """AQUAGUARD_OPEN_ADMIN=1 (explicit opt-in): the site opens with a full session and no login."""
+    monkeypatch.setattr(config, "OPEN_ADMIN", True)
     at = dash().run()
     assert not at.exception
-    assert any("دخول" in b.label for b in at.button)            # login form shown, nothing else
-    assert not at.session_state["page"] == "x"
+    assert at.session_state["role"] == "supervisor" and at.session_state["user"].startswith("guest-admin-")
+    assert not any("دخول" in b.label for b in at.button)            # no login, no visitor/admin split
+    assert not at.text_input                                        # no password field anywhere
+    assert not any("وضع العرض العام" in m.value for m in at.markdown)
+    assert any("ابدأ تحقيقاً" in b.label for b in at.button)
+
+
+def test_open_access_session_can_decide_and_use_the_lab(dash, monkeypatch):
+    monkeypatch.setattr(config, "OPEN_ADMIN", True)
+    at = dash(page="lab").run()
+    assert not at.exception
+    sup = [b for b in at.button if any(k in b.label for k in ("معايرة الآن", "حقن"))]
+    assert sup and not any(b.disabled for b in sup)
+
+
+def test_default_visitor_is_restricted_demo_and_cannot_act(dash, system):
+    """Default (open admin OFF): the site opens as the restricted demo role; privileged controls stay disabled."""
+    assert config.OPEN_ADMIN is False
+    at = dash().run()
+    assert not at.exception
+    assert at.session_state["role"] == "demo" and at.session_state["user"].startswith("demo-")
+    assert not any("بدون كلمة مرور" in b.label for b in at.button)        # no password-free admin entry
+    lab = dash(page="lab").run()
+    assert not lab.exception
+    priv = [b for b in lab.button if any(k in b.label for k in ("فتح الصمام", "معايرة الآن", "حقن"))]
+    assert all(b.disabled for b in priv)
+    assert any("وضع العرض العام" in m.value for m in at.markdown)
+
+
+def test_dashboard_without_public_demo_shows_login(dash, monkeypatch):
+    monkeypatch.setattr(config, "PUBLIC_DEMO", False)
+    monkeypatch.setattr(config, "OPEN_ADMIN", False)
+    at = dash().run()
+    assert not at.exception
+    assert not at.session_state["token"] if "token" in at.session_state else True
+    assert any("دخول" in b.label for b in at.button)
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_every_page_renders_for_demo_visitor(dash, page, monkeypatch):
+    monkeypatch.setattr(config, "OPEN_ADMIN", False)
+    at = dash(page=page).run()
+    assert not at.exception, [e.value for e in at.exception]
+
+
+def test_demo_visitor_runs_investigation_but_cannot_decide(dash, system, monkeypatch):
+    monkeypatch.setattr(config, "OPEN_ADMIN", False)
+    at = dash(page="investigate").run()
+    assert list(at.radio(key="g_mode").options) == ["✨ Gemini (Free Tier)", "⚙️ قواعد (بدون إنترنت)", "تلقائي"]
+    at.selectbox(key="preset").set_value(list(at.selectbox(key="preset").options)[0])
+    at.radio(key="g_mode").set_value("offline")
+    go = next(b for b in at.button if "ابدأ التحقيق" in b.label)
+    assert not go.disabled
+    go.click()
+    at.run()
+    assert not at.exception and not at.error, [e.value for e in at.error]
+    inv_id = at.session_state["inv"]
+    assert inv_id.startswith("DEMO-")
+    tok = {"Authorization": "Bearer " + at.session_state["token"]}
+    t0 = time.time()
+    while system["agent"].get(f"/investigations/{inv_id}", headers=tok).json()["status"] == "running" and time.time() - t0 < 120:
+        time.sleep(0.3)
+    at.session_state["page"] = "decision"
+    at.run()
+    assert not at.exception
+    act = [b for b in at.button if "موافقة" in b.label or "رفض" in b.label]
+    assert act and all(b.disabled for b in act)
 
 
 @pytest.mark.parametrize("page", PAGES)
@@ -155,3 +222,10 @@ def test_health_page_shows_gemini_status_without_claiming_connection(dash, monke
     html = " ".join(m.value for m in at.markdown)
     assert "Gemini API (Free Tier)" in html and "لا يوجد مفتاح" in html
     assert "متصل ✅" not in html
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_every_page_renders_with_open_access(dash, page, monkeypatch):
+    monkeypatch.setattr(config, "OPEN_ADMIN", True)
+    at = dash(page=page).run()
+    assert not at.exception, [e.value for e in at.exception]

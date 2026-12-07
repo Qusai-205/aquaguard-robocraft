@@ -85,6 +85,21 @@ def forecast(zone: str, start: str | None = None, end: str | None = None, hours:
     })
 
 
+@app.get("/pump_plan/{zone}")
+def pump_plan(zone: str, end: str | None = None, hours: int = Query(24, ge=6, le=48)):
+    """Pump-schedule suggestion for a tank-fed zone, from data up to `end` only. Never sent to a pump."""
+    from aquaguard import pumping
+    zones = analytics.load_zones()
+    if zone not in zones or zone == "LAB":
+        raise HTTPException(404, f"unknown network zone '{zone}'")
+    if not end:
+        raise HTTPException(422, "end (the investigation time) is required")
+    as_of = analytics.parse_ts(end)
+    if not (datetime(2018, 1, 12) <= as_of <= datetime(2019, 12, 31, 23, 0)):
+        raise HTTPException(422, "end must be inside the BattLeDIM range 2018-01-12 .. 2019-12-31")
+    return _clean(pumping.plan(zone, as_of, hours))
+
+
 @app.get("/balance/{zone}")
 def balance(zone: str, start: str | None = None, end: str | None = None, hours: float | None = None):
     start_dt, end_dt = _window(zone, start, end, hours)

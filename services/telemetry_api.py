@@ -373,5 +373,9 @@ def _network_cached(_cache: dict = {}):  # noqa: B006 - deliberate module-level 
     special += [{"id": k, "kind": "tank", "x": xy[k][0], "y": xy[k][1]} for k in net["tanks"] if k in xy]
     _cache["net"] = {"source": "BattLeDIM L-TOWN.inp (simulated benchmark network)", "pipes": segs,
                      "sensors": sensors, "special": special,
-                     "zone_counts": {z: sum(1 for s in segs if s["zone"] == z) for z in {s["zone"] for s in segs}}}
+                     "zone_counts": {z: sum(1 for s in segs if s["zone"] == z) for z in {s["zone"] for s in segs}},
+                     # pipe length per zone from the INP model: the length a field team would have to survey
+                     "zone_length_km": {z: round(sum(p["length_m"] for pid, p in net["pipes"].items()
+                                                     if (netmod.pipe_zone(net, node_zone, pid) or "SRC") == z) / 1000, 2)
+                                        for z in {s["zone"] for s in segs}}}
     return _cache["net"]
