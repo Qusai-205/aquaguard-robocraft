@@ -89,9 +89,31 @@ def make_client():
     return genai.Client(api_key=key, http_options=types.HttpOptions(timeout=config.GEMINI_TIMEOUT_S * 1000))
 
 
+def _probe(client, model: str):
+    """One tiny real request that includes a function declaration: proves this key may call this
+    model now AND that the model accepts tool declarations. Per-minute limits are retried briefly."""
+    from google.genai import types
+    cfg = types.GenerateContentConfig(
+        max_output_tokens=64, temperature=0,
+        tools=[types.Tool(function_declarations=[types.FunctionDeclaration(
+            name="ping", description="Connectivity check. Do not call.",
+            parameters_json_schema={"type": "object", "properties": {}})])],
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
+    for attempt in range(3):
+        _pace()
+        try:
+            return client.models.generate_content(model=model, contents="Reply with the single word: ok", config=cfg)
+        except Exception as exc:  # noqa: BLE001
+            err = classify(exc)
+            if err.category not in ("rate_limited", "server_error", "timeout") or attempt == 2:
+                raise
+            time.sleep(min(_retry_delay_s(exc) or 5 * 2 ** attempt, 30))
+
+
 def resolve_model(client) -> str:
-    """Pick the first preferred model that this API key can actually see and that supports generateContent.
-    The free tier is confirmed only by a successful request (see /gemini/check), not by the model name."""
+    """Pick the first preferred model that this key can see AND successfully call.
+    A model can be listed yet refused (e.g. "no longer available to new users", 404): such models are
+    skipped and the reason recorded. The result is cached per process."""
     with MODEL_LOCK:
         if "model" in _RESOLVED:
             return _RESOLVED["model"]
@@ -105,13 +127,27 @@ def resolve_model(client) -> str:
                     available[name] = m
         except Exception as exc:  # noqa: BLE001
             raise classify(exc) from exc
+        skipped = []
+        _RESOLVED["visible"] = sorted(n for n in available if n.startswith("gemini"))
         for p in prefs:
-            if p in available:
-                _RESOLVED["model"] = p
-                return p
+            if p not in available:
+                continue
+            try:
+                r = _probe(client, p)
+            except Exception as exc:  # noqa: BLE001
+                err = classify(exc)
+                # 404 (retired / not for new users) or 400 that is not about the key (e.g. tools not
+                # supported by this model): try the next preference. Anything else stops with its cause.
+                if err.category == "model_unavailable" or (getattr(exc, "code", None) == 400 and err.category == "api_error"):
+                    skipped.append(f"{p}: {redact(str(err))[:160]}")
+                    continue
+                raise err from exc
+            _RESOLVED.update(model=p, skipped=skipped, probe_usage=getattr(r, "usage_metadata", None))
+            return p
         raise GeminiUnavailable("model_unavailable",
-                                f"none of the preferred models {prefs} is listed for this key "
-                                f"({len(available)} models visible). Set GEMINI_MODEL in .env.")
+                                f"no preferred model is callable with this key. Preferences {prefs}; "
+                                f"{len(available)} models visible; refused: {skipped or 'none listed'}. "
+                                "Set GEMINI_MODEL in .env to a model your key can use.")
 
 
 def reset_model_cache():
@@ -283,22 +319,20 @@ LAST_CHECK: dict = {}
 
 
 def check_connection() -> dict:
-    """A real request against the configured key: list models, pick one, send a one-word prompt.
-    Free-tier requests cost nothing; billing is never enabled by this code."""
+    """A real request against the configured key: list models, then call the preferred ones until one
+    answers. Free-tier requests cost nothing; billing is never enabled by this code."""
     res = {"verified": False, "checked_at": store.now()}
     try:
         client = make_client()
         reset_model_cache()
         model = resolve_model(client)
-        _pace()
-        r = client.models.generate_content(model=model, contents="Reply with the single word: ok",
-                                           config={"max_output_tokens": 256, "temperature": 0})
-        u = r.usage_metadata
-        res.update(verified=True, model=model, reply=(r.text or "").strip()[:20],
+        u = _RESOLVED.get("probe_usage")
+        res.update(verified=True, model=model, skipped_models=_RESOLVED.get("skipped") or [],
+                   visible_gemini_models=_RESOLVED.get("visible") or [],
                    tokens={"in": getattr(u, "prompt_token_count", None), "out": getattr(u, "candidates_token_count", None)})
     except Exception as exc:  # noqa: BLE001
         e = classify(exc)
-        res.update(category=e.category, reason=redact(str(e))[:300])
+        res.update(category=e.category, reason=redact(str(e))[:400])
     LAST_CHECK.clear()
     LAST_CHECK.update(res)
     return res

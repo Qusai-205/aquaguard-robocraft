@@ -17,7 +17,7 @@ from aquaguard import agent, config, gemini_agent, store
 
 AS_OF = datetime(2019, 1, 17, 6)
 FAKE_KEY = "AIzaFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE123"
-MODEL = "gemini-2.5-flash"
+MODEL = "gemini-3.5-flash-lite"
 
 
 def call(name, **args):
@@ -48,8 +48,9 @@ def quota_error(per_day=False, delay="0s"):
 class FakeGemini:
     """Plays back scripted turns, records every request (model, contents, config)."""
 
-    def __init__(self, script, listed=(MODEL, "gemini-2.5-flash-lite", "text-embedding-004")):
-        self.script, self.requests, self.listed = list(script), [], listed
+    def __init__(self, script, listed=(MODEL, "gemini-2.5-flash", "text-embedding-004"), refuse=()):
+        self.script, self.requests, self.listed, self.refuse = list(script), [], listed, set(refuse)
+        self.probes = []
         self.models = self
 
     def list(self):
@@ -57,6 +58,14 @@ class FakeGemini:
                 for m in self.listed]
 
     def generate_content(self, model, contents, config=None):
+        if isinstance(contents, str):                       # model probe (connection check)
+            self.probes.append(model)
+            if model in self.refuse:
+                raise errors.ClientError(404, {"error": {"code": 404, "status": "NOT_FOUND", "message":
+                                               f"This model models/{model} is no longer available to new users."}})
+            if self.script and isinstance(self.script[0], errors.APIError) and (self.script[0].code in (400, 401, 403) or "PerDay" in str(self.script[0].details)):
+                raise self.script[0]
+            return resp([say("ok")])
         self.requests.append({"model": model, "contents": list(contents), "config": config})
         step = self.script.pop(0) if self.script else resp([say("انتهيت.")])
         if isinstance(step, Exception):
@@ -75,8 +84,9 @@ def gemini_env(monkeypatch):
     gemini_agent.reset_model_cache()
 
 
-def run(monkeypatch, script, allow_fallback=True, zone="A", goal="حقق في تنبيهات المنطقة A", listed=None, as_of=AS_OF):
-    fake = FakeGemini(script, **({"listed": listed} if listed is not None else {}))
+def run(monkeypatch, script, allow_fallback=True, zone="A", goal="حقق في تنبيهات المنطقة A", listed=None, as_of=AS_OF,
+        refuse=()):
+    fake = FakeGemini(script, refuse=refuse, **({"listed": listed} if listed is not None else {}))
     monkeypatch.setattr(gemini_agent, "make_client", lambda: fake)
     inv = store.create_investigation(goal, zone, str(as_of) if as_of else "live", "gemini", "gemini (resolved at run time)")
     agent.run_investigation(inv, goal, as_of, zone, "gemini", allow_fallback)
@@ -334,3 +344,51 @@ def test_check_connection_never_returns_key(monkeypatch):
 
 def test_redact_removes_keys():
     assert FAKE_KEY not in gemini_agent.redact(f"bad key {FAKE_KEY} AIzaSyAnotherKeyLooking1234567890")
+
+
+def test_listed_but_refused_model_is_skipped(system, monkeypatch):
+    """Real case seen on GitHub Actions: a model is listed but answers 404 'no longer available to new users'."""
+    inv, fake = run(monkeypatch, LEAK_SCRIPT, listed=("gemini-2.5-flash", MODEL), refuse=("gemini-2.5-flash",),
+                    allow_fallback=False)
+    assert inv["model"] == MODEL and inv["mode"] == "gemini" and inv["verdict"] == "leak_suspected"
+    assert fake.probes == [MODEL] or fake.probes[-1] == MODEL
+
+
+def test_all_preferred_models_refused(system, monkeypatch):
+    inv, _ = run(monkeypatch, LEAK_SCRIPT, listed=("gemini-2.5-flash",), refuse=("gemini-2.5-flash",), allow_fallback=False)
+    assert inv["status"] == "failed" and "model_unavailable" in inv["fallback_reason"]
+
+
+def test_model_rejecting_tools_is_skipped(system, monkeypatch):
+    """A listed model that refuses function declarations (400) is not used for tool calling."""
+    fake = FakeGemini(LEAK_SCRIPT, listed=("gemini-flash-lite-latest", MODEL))
+    real = fake.generate_content
+
+    def gen(model, contents, config=None):
+        if isinstance(contents, str) and model == MODEL and config is not None and config.tools:
+            fake.probes.append(model)
+            raise errors.ClientError(400, {"error": {"code": 400, "status": "INVALID_ARGUMENT",
+                                                     "message": "Function calling is not enabled for this model"}})
+        return real(model, contents, config)
+    fake.generate_content = gen
+    monkeypatch.setattr(config, "GEMINI_MODEL_PREFERENCES", f"{MODEL},gemini-flash-lite-latest")
+    monkeypatch.setattr(gemini_agent, "make_client", lambda: fake)
+    r = gemini_agent.check_connection()
+    assert r["verified"] and r["model"] == "gemini-flash-lite-latest"
+    assert any(MODEL in x for x in r["skipped_models"])
+    assert r["visible_gemini_models"] == sorted(["gemini-flash-lite-latest", MODEL])
+
+
+def test_probe_sends_a_tool_declaration(monkeypatch):
+    fake = FakeGemini([])
+    seen = []
+    real = fake.generate_content
+
+    def gen(model, contents, config=None):
+        if isinstance(contents, str):
+            seen.append(config)
+        return real(model, contents, config)
+    fake.generate_content = gen
+    monkeypatch.setattr(gemini_agent, "make_client", lambda: fake)
+    assert gemini_agent.check_connection()["verified"]
+    assert seen and seen[0].tools[0].function_declarations[0].name == "ping"

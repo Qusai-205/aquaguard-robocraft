@@ -31,7 +31,7 @@ AGENT_MODE = os.getenv("AQUAGUARD_AGENT_MODE", "auto")  # auto | gemini | llm (C
 # Google Gemini (Google AI Studio). The key is read from the environment only, never logged or stored.
 # GEMINI_MODEL empty = pick the first model in GEMINI_MODEL_PREFERENCES that the key can actually see.
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "").strip()
-GEMINI_MODEL_PREFERENCES = os.getenv("GEMINI_MODEL_PREFERENCES", "gemini-2.5-flash,gemini-2.5-flash-lite,gemini-flash-latest")
+GEMINI_MODEL_PREFERENCES = os.getenv("GEMINI_MODEL_PREFERENCES", "gemini-3.5-flash-lite,gemini-3.5-flash,gemini-flash-lite-latest,gemini-flash-latest,gemini-2.5-flash-lite,gemini-2.5-flash")
 GEMINI_TIMEOUT_S = int(os.getenv("GEMINI_TIMEOUT_S", "60"))
 GEMINI_MIN_INTERVAL_S = float(os.getenv("GEMINI_MIN_INTERVAL_S", "6.5"))   # free tier: about 10 requests per minute
 GEMINI_MAX_RETRY_WAIT_S = float(os.getenv("GEMINI_MAX_RETRY_WAIT_S", "120"))
