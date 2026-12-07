@@ -27,6 +27,9 @@ AGENT_URL = os.getenv("AGENT_URL", "http://127.0.0.1:8100")
 ANTHROPIC_MODEL = os.getenv("AQUAGUARD_MODEL", "claude-haiku-5-5")
 ANTHROPIC_ESCALATION_MODEL = os.getenv("AQUAGUARD_ESCALATION_MODEL", "claude-sonnet-5-5")
 AGENT_MODE = os.getenv("AQUAGUARD_AGENT_MODE", "auto")  # auto | gemini | llm (Claude) | offline
+# auto order. Phase One proposal: Claude is the reasoning core; Gemini (free tier) and the offline rules are fallbacks.
+# The first provider whose credentials are present is used; without a Claude key, auto = Gemini.
+AUTO_ORDER = [m.strip() for m in os.getenv("AQUAGUARD_AUTO_ORDER", "llm,gemini,offline").split(",") if m.strip()]
 
 # Google Gemini (Google AI Studio). The key is read from the environment only, never logged or stored.
 # GEMINI_MODEL empty = pick the first model in GEMINI_MODEL_PREFERENCES that the key can actually see.

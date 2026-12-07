@@ -114,6 +114,12 @@ def main() -> int:
     check("zone B (no flow meter): undetermined, no work order", b["verdict"] == "undetermined" and not b["work_orders"],
           summary(b))
 
+    # 3b pump-schedule suggestion (Phase One): constrained, never sent to the pump
+    pp = requests.get(f"{config.FORECAST_URL}/pump_plan/C", params={"end": "2019-06-20 12:00", "hours": 24}, timeout=60).json()
+    check("pump plan: suggestion only, tank kept in band under p90 demand",
+          pp.get("suggestion_only") is True and pp.get("sent_to_pump") is False
+          and (pp.get("constraints") or {}).get("service_kept_under_p90") is True, str(pp.get("constraints"))[:160])
+
     # 4 missing sensor data
     r = requests.post(f"{A}/faults", headers=sup, timeout=10,
                       json={"sensor": "p227", "kind": "dropout", "start": "2019-01-15 00:00", "end": "2019-01-17 06:00"})

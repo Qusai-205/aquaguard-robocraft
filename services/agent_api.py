@@ -104,16 +104,17 @@ def _demo_refusal(mode: str, u: dict, local: bool = False) -> str | None:
     return None
 
 
-def resolve_mode(requested: str | None) -> str:
-    """auto = Gemini if a Gemini key is set, else Claude if Claude credentials exist, else offline rules.
+def resolve_mode(requested: str | None, allow_llm: bool = True) -> str:
+    """auto = first provider in config.AUTO_ORDER (default Claude, Gemini, offline rules, as in the Phase One
+    proposal) whose credentials are present. allow_llm=False skips Claude (public demo: no paid credits).
     'claude' is accepted as an alias of 'llm'."""
     m = (requested or config.AGENT_MODE or "auto").lower()
     if m == "claude":
         m = "llm"
     if m == "auto":
-        if config.has_gemini_credentials():
-            return "gemini"
-        return "llm" if config.has_llm_credentials() else "offline"
+        have = {"llm": allow_llm and config.has_llm_credentials(), "gemini": config.has_gemini_credentials(),
+                "offline": True}
+        return next((p for p in config.AUTO_ORDER + ["offline"] if have.get(p.replace("claude", "llm"))), "offline").replace("claude", "llm")
     if m not in ("gemini", "llm", "offline"):
         raise HTTPException(422, "mode must be auto | gemini | claude | llm | offline")
     return m
@@ -256,9 +257,7 @@ def start(req: InvestigationRequest, request: Request, sess: dict = Depends(demo
             raise HTTPException(422, "as_of must be between 2018-01-12 and 2019-12-31 (BattLeDIM data range)")
     if limited and (req.mode or "").lower() in ("llm", "claude"):
         raise HTTPException(403, "Claude is not offered in the public demo (paid API); use gemini or offline")
-    mode = resolve_mode(req.mode)
-    if limited and mode == "llm":          # auto resolved to Claude: the demo never spends paid credits
-        mode = "offline"
+    mode = resolve_mode(req.mode, allow_llm=not limited)    # the demo never spends paid Claude credits
     visitor = _visitor(request)
     demo_slot = False
     # check-and-create is atomic for demo requests, so parallel requests cannot slip past a limit

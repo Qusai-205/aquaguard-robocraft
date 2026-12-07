@@ -33,10 +33,11 @@ VERDICT = {
 TOOL_AR = {"list_zones": "استعراض المناطق", "list_alerts": "تنبيهات المراقبة", "read_telemetry": "قراءة القياسات",
            "check_sensor_quality": "فحص جودة الحساسات", "get_forecast": "توقع الطلب", "compare_flow_balance": "ميزان التدفق",
            "check_pressure_trend": "اتجاه الضغط", "estimate_energy_loss": "وحدة الطاقة", "rank_zones": "ترتيب المناطق",
+           "suggest_pump_schedule": "اقتراح جدول ضخ (اقتراح فقط)",
            "submit_findings": "إرسال للمدقق", "send_alert": "تنبيه المشغّل", "draft_work_order": "مسودة أمر فحص",
            "audit_evidence": "المدقق المستقل", "operator": "قرار المشغّل", "log_outcome": "نتيجة الفحص"}
 
-STAGE_OF_TOOL = {"list_zones": "plan", "rank_zones": "plan", "list_alerts": "tools", "read_telemetry": "tools",
+STAGE_OF_TOOL = {"list_zones": "plan", "rank_zones": "plan", "suggest_pump_schedule": "evidence", "list_alerts": "tools", "read_telemetry": "tools",
                  "check_sensor_quality": "tools", "get_forecast": "tools", "compare_flow_balance": "tools",
                  "check_pressure_trend": "tools", "estimate_energy_loss": "evidence", "submit_findings": "audit",
                  "send_alert": "audit", "draft_work_order": "approval"}

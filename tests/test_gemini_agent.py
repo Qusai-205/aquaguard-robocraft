@@ -317,7 +317,12 @@ def test_gemini_work_order_waits_for_human(system, monkeypatch):
 
 def test_auto_mode_prefers_gemini_and_check_is_supervisor_only(system, monkeypatch):
     from services import agent_api
+    monkeypatch.setattr(config, "has_llm_credentials", lambda: False)
     assert agent_api.resolve_mode("auto") == "gemini"
+    # proposal order: Claude first when its credentials exist; guests never get Claude
+    monkeypatch.setattr(config, "has_llm_credentials", lambda: True)
+    assert agent_api.resolve_mode("auto") == "llm"
+    assert agent_api.resolve_mode("auto", allow_llm=False) == "gemini"
     assert agent_api.resolve_mode("claude") == "llm"
     monkeypatch.delenv("GEMINI_API_KEY")
     monkeypatch.setattr(config, "has_llm_credentials", lambda: False)

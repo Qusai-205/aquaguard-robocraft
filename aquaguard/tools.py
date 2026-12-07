@@ -71,9 +71,19 @@ TOOL_SPECS = [
          "volume_low": {"type": "number"}, "volume_high": {"type": "number"},
          "volume_units": {"type": "string", "enum": ["m3", "L"]}},
          "required": ["zone", "volume_low", "volume_high", "volume_units"], "additionalProperties": False}},
+    {"name": "suggest_pump_schedule",
+     "description": "Suggest a pump schedule for a tank-fed zone (zone C: PUMP_1 fills tank T1) for the next hours, "
+                    "from the demand forecast, the tank level and the network's own control levels, checked against "
+                    "high (p90) demand. SUGGESTION ONLY: it is never sent to the pump. Use when the goal asks about "
+                    "pumping, the pump schedule or pumping energy.",
+     "input_schema": {"type": "object", "properties": {
+         "zone": {"type": "string", "enum": ["A", "B", "C"], "description": "Only C is pumped; A and B are gravity-fed"},
+         "hours": {"type": "integer", "minimum": 6, "maximum": 48, "description": "Planning horizon, default 24"}},
+         "required": ["zone"], "additionalProperties": False}},
     {"name": "rank_zones",
-     "description": "Compare all zones for the same window and rank them for inspection by excess inflow, persistence "
-                    "and data quality. Use when the goal asks which zone to inspect first.",
+     "description": "Rank all zones for inspection on the same window by expected risk, size of the possible loss, "
+                    "confidence in the data and inspection cost (km of pipe to survey). Use when the goal asks which "
+                    "zone to inspect first.",
      "input_schema": {"type": "object", "properties": {"hours": {"type": "number"}, "end": {"type": "string"}},
                       "additionalProperties": False}},
     {"name": "submit_findings",
@@ -235,9 +245,21 @@ class Toolbox:
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
 
+    def t_suggest_pump_schedule(self, zone: str = "C", hours: int = 24) -> dict:
+        if zone == "LAB" or self.as_of is None:
+            raise ToolError("pump scheduling is for the network zones at a set investigation time")
+        return self._get(config.FORECAST_URL, f"/pump_plan/{zone}",
+                         {"end": self.as_of.strftime("%Y-%m-%d %H:%M:%S"), "hours": int(hours)})
+
     def t_rank_zones(self, hours: float | None = None, end: str | None = None) -> dict:
+        """Inspection priority from the Phase One criteria: expected risk, size of the possible loss, confidence in
+        the data, and inspection cost (pipe length to survey, from the L-TOWN model). No prices are assumed."""
         rows = []
         zones = ["A", "B", "C"] if self.as_of else ["LAB"]
+        try:
+            lengths = self._get(config.TELEMETRY_URL, "/network", {}).get("zone_length_km", {})
+        except ToolError:
+            lengths = {}
         for z in zones:
             w = self._window(z, hours, end)
             row = {"zone": z}
@@ -264,12 +286,26 @@ class Toolbox:
                 score *= 0.5
             row["risk_score"] = round(score, 2)
             row["excess_volume_point"] = vol
+            # possible loss: upper end of the unexplained volume in the window (m3); 0 when it cannot be measured
+            row["possible_loss_m3"] = round(max(0.0, (row.get("unexplained_volume") or {}).get("high") or 0), 1)
+            # confidence in the data behind the score
+            row["data_confidence"] = (0.3 if "unexplained_volume" not in row else 0.5 if not row.get("balance_inputs_ok", True)
+                                      else 1.0)
+            km = lengths.get(z)
+            row["inspection_cost_km"] = km
+            row["priority"] = round(score * row["data_confidence"] * row["possible_loss_m3"] / km, 1) if km else None
             rows.append(row)
-        rows.sort(key=lambda r: (r["risk_score"], r["excess_volume_point"]), reverse=True)
+        rows.sort(key=lambda r: (r["priority"] or 0, r["risk_score"], r["excess_volume_point"]), reverse=True)
         for i, r in enumerate(rows, 1):
             r["rank"] = i
-        return {"ranking": rows, "basis": "risk = persistence above p90 (50%) + night-flow rise (30%) + local pressure drop (20%), "
-                                          "halved if flow sensors are unhealthy; ties broken by excess volume"}
+        return {"ranking": rows,
+                "basis": "priority = risk x data confidence x possible loss (m3, upper bound) / inspection cost (km of pipe to "
+                         "survey, from the L-TOWN model) = expected unexplained m3 per km surveyed. risk = persistence above "
+                         "p90 (50%) + night-flow rise (30%) + local pressure drop (20%), halved if flow sensors are unhealthy. "
+                         "data confidence 1.0 healthy meters / 0.5 unhealthy / 0.3 no flow balance (pressure only). "
+                         "Ties: risk, then excess volume. A zone without a flow balance ranks low because its loss cannot "
+                         "be sized, not because it is safe: state that as missing evidence.",
+                "criteria_source": "Phase One proposal: expected risk, size of possible damage, confidence, inspection cost"}
 
     def t_submit_findings(self, zone: str, verdict: str, confidence: float, summary: str, claims: list[dict],
                           missing_evidence: str | None = None, excluded_explanations: list[str] | None = None) -> dict:
