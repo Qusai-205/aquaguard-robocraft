@@ -104,13 +104,37 @@ div[data-testid="stExpander"] {{ border-radius: 12px; border-color: {C['line']};
 
 
 # ------------------------------------------------------------------ API
+LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+
+
+def _clean(ip) -> str | None:
+    return ip if isinstance(ip, str) and ip and len(ip) <= 64 and all(ch.isalnum() or ch in ".:_-" for ch in ip) else None
+
+
+def resolve_visitor(ip, forwarded_for) -> str | None:
+    """Visitor id for the public-demo limits.
+    - browser on this machine (loopback, no proxy in front)  -> 'local' (the presenter; exempt from the per-visitor
+      hourly limit, still bound by the session and daily caps)
+    - behind a local tunnel / reverse proxy (loopback + X-Forwarded-For) -> the LAST forwarded address, i.e. the one the
+      nearest proxy saw; earlier entries can be forged by the client and are ignored
+    - directly exposed -> the socket address; X-Forwarded-For from the internet is ignored"""
+    ip = _clean(ip)
+    if ip in LOOPBACK:
+        last = (forwarded_for or "").split(",")[-1].strip() if isinstance(forwarded_for, str) else ""
+        last = _clean(last)
+        if last and last not in LOOPBACK:
+            return last
+        return None if forwarded_for else "local"   # a proxy that forwards only loopback: no reliable id
+    return ip
+
+
 def visitor_id() -> str | None:
-    """The browser's address as Streamlit sees it (None when unknown, e.g. in tests)."""
     try:
         ip = st.context.ip_address
+        fwd = st.context.headers.get("X-Forwarded-For")
     except Exception:  # noqa: BLE001 - older Streamlit / no script context
         return None
-    return ip if isinstance(ip, str) and ip and all(ch.isalnum() or ch in ".:_-" for ch in ip) and len(ip) <= 64 else None
+    return resolve_visitor(ip, fwd)
 
 
 def api(method: str, url: str, **kw):

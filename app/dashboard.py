@@ -426,7 +426,17 @@ def start_investigation(goal, zsel, d, t, mode, allow_fb):
         body["as_of"] = f"{d} {t.strftime('%H:%M')}"
     res, err = api("POST", f"{AGENT}/investigations", json=body)
     if err:
-        st.error(f"لم يبدأ التحقيق: {err}")
+        msg = str(err)
+        ar = next((v for k, v in (
+            ("still running", "تحقيقك السابق ما زال يعمل. انتظر حتى ينتهي."),
+            ("this demo session has used", "استنفدت هذه الجلسة تحقيقاتها. حدّث الصفحة لبدء جلسة جديدة."),
+            ("per visitor per hour", "وصلت حد التحقيقات لكل زائر في الساعة. حاول لاحقاً."),
+            ("already running", "عدد التحقيقات الجارية الآن لكل الزوار وصل الحد. حاول بعد دقيقة."),
+            ("today's investigation limit", "وصل العرض العام حد التحقيقات اليومي."),
+            ("Gemini quota", "نفدت حصة Gemini اليومية للعرض العام. اختر «قواعد (بدون إنترنت)»، وهي موسومة بوضوح."),
+            ("Claude is not offered", "Claude غير متاح في العرض العام لأنه مدفوع. اختر Gemini أو القواعد."),
+        ) if k in msg), None)
+        st.error(f"لم يبدأ التحقيق: {ar or msg}" + (f" ({msg})" if ar else ""))
     else:
         st.session_state["inv"] = res["id"]
         st.success(f"بدأ التحقيق {res['id']} — المخطِّط: {res['mode']}")

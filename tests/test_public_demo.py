@@ -314,3 +314,29 @@ def test_guest_admin_tokens_cannot_be_bent(system, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "OPERATORS_FILE", tmp_path / "ops.json")
     with pytest.raises(ValueError):
         auth.add_operator("guest-admin-1", "operator", "a-long-password-1")
+
+
+# ============================================================ who counts as one visitor
+def test_resolve_visitor_rules():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+    from ui import resolve_visitor
+    assert resolve_visitor("127.0.0.1", None) == "local"                         # presenter's own browser
+    assert resolve_visitor("::1", None) == "local"
+    assert resolve_visitor("127.0.0.1", "203.0.113.5") == "203.0.113.5"           # behind a local tunnel / proxy
+    assert resolve_visitor("127.0.0.1", "127.0.0.1, 198.51.100.2") == "198.51.100.2"   # forged first entry ignored
+    assert resolve_visitor("127.0.0.1", "127.0.0.1") is None                      # proxy hides the client: no exemption
+    assert resolve_visitor("198.51.100.7", "127.0.0.1") == "198.51.100.7"         # internet cannot claim 'local'
+
+
+def test_local_presenter_is_exempt_from_hourly_limit_only(system, monkeypatch):
+    monkeypatch.setattr(config, "DEMO_MAX_PER_CLIENT_HOUR", 0)
+    h = demo(system, "local")
+    run_demo(system, h)                                       # hourly limit 0, but the local presenter is exempt
+    monkeypatch.setattr(config, "DEMO_MAX_PER_SESSION", 1)
+    r = system["agent"].post("/investigations", headers=h, json=LEAK)
+    assert r.status_code == 429 and "session" in r.json()["detail"]   # session cap still applies
+    other = demo(system, "198.51.100.9")
+    r = system["agent"].post("/investigations", headers=other, json=LEAK)
+    assert r.status_code == 429 and "per visitor" in r.json()["detail"]

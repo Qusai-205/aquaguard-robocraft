@@ -86,13 +86,13 @@ def demo_limits() -> dict:
             "providers": ["gemini", "offline"]}
 
 
-def _demo_refusal(mode: str, u: dict) -> str | None:
+def _demo_refusal(mode: str, u: dict, local: bool = False) -> str | None:
     """First demo limit this request would break, or None. Order: per session, per visitor, global."""
     if u["running_session"] >= 1:
         return "your previous demo investigation is still running; wait for it to finish"
     if u["session_total"] >= config.DEMO_MAX_PER_SESSION:
         return f"this demo session has used its {config.DEMO_MAX_PER_SESSION} investigations"
-    if u["client_hour"] >= config.DEMO_MAX_PER_CLIENT_HOUR:
+    if not local and u["client_hour"] >= config.DEMO_MAX_PER_CLIENT_HOUR:
         return f"demo limit: {config.DEMO_MAX_PER_CLIENT_HOUR} investigations per visitor per hour"
     if u["running_all"] >= config.DEMO_MAX_RUNNING:
         return f"{config.DEMO_MAX_RUNNING} demo investigations are already running; try again in a minute"
@@ -264,7 +264,8 @@ def start(req: InvestigationRequest, request: Request, sess: dict = Depends(demo
     # check-and-create is atomic for demo requests, so parallel requests cannot slip past a limit
     with (_demo_lock if limited else contextlib.nullcontext()):
         if limited:
-            why = _demo_refusal(mode, store.demo_usage(sess["sub"], visitor))
+            # the presenter's own browser on this machine has no per-visitor hourly limit (session and daily caps stay)
+            why = _demo_refusal(mode, store.demo_usage(sess["sub"], visitor), local=visitor == "v:local")
             if why or not _demo_running.acquire(blocking=False):
                 why = why or f"{config.DEMO_MAX_RUNNING} demo investigations are already running; try again in a minute"
                 store.audit("demo_limit", sess["sub"], sess["role"], None, False, {"reason": why, "mode": mode}, visitor)
