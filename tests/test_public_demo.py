@@ -261,7 +261,39 @@ def test_viewer_account_still_cannot_start_investigations(system):
     assert r.status_code == 403
 
 
-# ============================================================ password-free admin (team decision, AQUAGUARD_OPEN_ADMIN)
+# ============================================================ password-free admin (OFF by default)
+def test_open_admin_is_off_by_default():
+    """With AQUAGUARD_OPEN_ADMIN unset, the server offers no password-free supervisor session."""
+    import os
+    import subprocess
+    import sys
+    env = {k: v for k, v in os.environ.items() if k != "AQUAGUARD_OPEN_ADMIN"}
+    out = subprocess.run([sys.executable, "-c", "from aquaguard import config; print(config.OPEN_ADMIN)"],
+                         cwd=str(config.ROOT), env=env, capture_output=True, text=True, timeout=60)
+    assert out.stdout.strip() == "False", out.stderr
+
+
+def test_anonymous_visitor_cannot_become_supervisor_by_default(system, monkeypatch):
+    monkeypatch.setattr(config, "OPEN_ADMIN", False)
+    a = system["agent"]
+    assert a.post("/auth/open_admin").status_code == 403
+    assert a.get("/health").json()["public_demo"]["open_admin"] is False
+    forged = auth.issue_token("guest-admin-1234", "supervisor")           # even a correctly signed guest-admin token
+    assert a.get("/audit_log", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
+    for m, p, j in (("POST", "/work_orders/WO-x/decision", {"decision": "approve"}), ("GET", "/audit_log", None),
+                    ("POST", "/lab/command", {"command": "close_valve"}),
+                    ("POST", "/faults", {"sensor": "p227", "kind": "dropout", "start": "2019-01-15 00:00", "end": "2019-01-16 00:00"})):
+        assert a.request(m, p, json=j).status_code == 401, p             # no session at all
+    r = system["tel"].post("/device/lab-01/commands",
+                           json={"command": "close_valve", "payload": {}, "request_id": "anon-probe-1", "requested_by": "anonymous"})
+    assert r.status_code == 401                                          # ESP32 queue needs the ops token
+
+
+@pytest.fixture
+def open_admin_on(monkeypatch):
+    monkeypatch.setattr(config, "OPEN_ADMIN", True)
+
+
 def guest_admin(system, visitor: str | None = None) -> dict:
     vis = visitor or ("t-" + uuid.uuid4().hex[:10])
     r = system["agent"].post("/auth/open_admin", headers={"X-AquaGuard-Visitor": vis})
@@ -270,7 +302,7 @@ def guest_admin(system, visitor: str | None = None) -> dict:
     return {"Authorization": f"Bearer {r.json()['token']}", "X-AquaGuard-Visitor": vis}
 
 
-def test_open_admin_gives_an_audited_supervisor_session_without_password(system):
+def test_open_admin_gives_an_audited_supervisor_session_without_password(system, open_admin_on):
     h = guest_admin(system)
     me = system["agent"].get("/auth/me", headers=h).json()
     assert me["role"] == "supervisor"
@@ -279,7 +311,7 @@ def test_open_admin_gives_an_audited_supervisor_session_without_password(system)
     assert any(e["event"] == "open_admin_session" and e["actor"] == me["username"] for e in log.json())
 
 
-def test_guest_admin_decisions_are_recorded_under_its_session_name(system):
+def test_guest_admin_decisions_are_recorded_under_its_session_name(system, open_admin_on):
     h = guest_admin(system)
     r = system["agent"].post("/investigations", headers=h, json=LEAK)
     assert r.status_code == 200 and r.json()["id"].startswith("INV-")
@@ -291,7 +323,7 @@ def test_guest_admin_decisions_are_recorded_under_its_session_name(system):
     assert store.get_work_order(wo["id"])["operator"] == me
 
 
-def test_guest_admin_shares_quota_limits_and_cannot_use_claude(system, monkeypatch):
+def test_guest_admin_shares_quota_limits_and_cannot_use_claude(system, monkeypatch, open_admin_on):
     h = guest_admin(system)
     assert system["agent"].post("/investigations", headers=h, json=LEAK | {"mode": "claude"}).status_code == 403
     monkeypatch.setattr(config, "DEMO_MAX_PER_SESSION", 0)
@@ -299,7 +331,7 @@ def test_guest_admin_shares_quota_limits_and_cannot_use_claude(system, monkeypat
     assert r.status_code == 429
 
 
-def test_switching_open_admin_off_revokes_guest_sessions(system, monkeypatch):
+def test_switching_open_admin_off_revokes_guest_sessions(system, monkeypatch, open_admin_on):
     h = guest_admin(system)
     monkeypatch.setattr(config, "OPEN_ADMIN", False)
     assert system["agent"].get("/audit_log", headers=h).status_code == 401

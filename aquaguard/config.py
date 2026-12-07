@@ -45,11 +45,11 @@ MAX_AGENT_STEPS = int(os.getenv("AQUAGUARD_MAX_STEPS", "24"))
 # of new ones; it can never decide work orders, touch the lab rig, faults, provider checks or the audit log.
 # The limits below are enforced by the agent service and protect the Gemini free-tier quota.
 PUBLIC_DEMO = os.getenv("AQUAGUARD_PUBLIC_DEMO", "1").strip().lower() not in ("0", "false", "no", "off")
-# Open admin (team decision for the judged demo): the "admin login" button gives a SUPERVISOR session with no
-# password. Every action is still authorised by the server and audited under a guest-admin-* name; guest admins
-# share the public-demo quota limits and cannot use paid Claude. Set AQUAGUARD_OPEN_ADMIN=0 to require passwords
-# again (this also revokes every guest-admin session at once).
-OPEN_ADMIN = os.getenv("AQUAGUARD_OPEN_ADMIN", "1").strip().lower() not in ("0", "false", "no", "off")
+# Open admin: password-free SUPERVISOR sessions. OFF by default - anonymous visitors only ever get the restricted
+# 'demo' role; approvals, dispatch, the lab rig, faults and the audit log need a password account. Setting
+# AQUAGUARD_OPEN_ADMIN=1 is an explicit opt-in for a closed, supervised presentation only (audited under
+# guest-admin-*); setting it back to 0 revokes every guest-admin session at once.
+OPEN_ADMIN = os.getenv("AQUAGUARD_OPEN_ADMIN", "0").strip().lower() in ("1", "true", "yes", "on")
 GUEST_ADMIN_SECONDS = int(os.getenv("GUEST_ADMIN_SECONDS", "7200"))
 DEMO_SESSION_SECONDS = int(os.getenv("DEMO_SESSION_SECONDS", "7200"))
 DEMO_SESSIONS_PER_CLIENT_HOUR = int(os.getenv("DEMO_SESSIONS_PER_CLIENT_HOUR", "20"))

@@ -71,9 +71,9 @@ GitHub Actions [47851537873](https://github.com/Qusai-205/aquaguard-robocraft/ac
 
 بعد إضافة العرض العام، GitHub Actions [47858204652](https://github.com/Qusai-205/aquaguard-robocraft/actions/runs/47858204652): **Windows 26/26** و**Ubuntu 26/26**، ومنها 8 فحوص للزائر على النظام الحي.
 
-## 6. الاختبارات الآلية: ✅ 174 تمر محلياً
+## 6. الاختبارات الآلية: ✅ 176 تمر محلياً
 
-`python -m pytest -q` ← `174 passed`. أُضيف إليها:
+`python -m pytest -q` ← `176 passed`. أُضيف إليها:
 - `test_reliability.py`: 14.
 - `test_public_demo.py`: 25.
 - اختبارات الواجهة للزائر: 10.

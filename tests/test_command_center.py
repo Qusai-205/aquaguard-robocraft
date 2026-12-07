@@ -91,8 +91,9 @@ def dash(system, monkeypatch):
     return make
 
 
-def test_dashboard_opens_with_full_access_and_no_login(dash):
-    """Open access (team decision): anyone who opens the site gets the full session automatically."""
+def test_dashboard_opens_with_full_access_only_when_opted_in(dash, monkeypatch):
+    """AQUAGUARD_OPEN_ADMIN=1 (explicit opt-in): the site opens with a full session and no login."""
+    monkeypatch.setattr(config, "OPEN_ADMIN", True)
     at = dash().run()
     assert not at.exception
     assert at.session_state["role"] == "supervisor" and at.session_state["user"].startswith("guest-admin-")
@@ -102,18 +103,25 @@ def test_dashboard_opens_with_full_access_and_no_login(dash):
     assert any("ابدأ تحقيقاً" in b.label for b in at.button)
 
 
-def test_open_access_session_can_decide_and_use_the_lab(dash):
+def test_open_access_session_can_decide_and_use_the_lab(dash, monkeypatch):
+    monkeypatch.setattr(config, "OPEN_ADMIN", True)
     at = dash(page="lab").run()
     assert not at.exception
     sup = [b for b in at.button if any(k in b.label for k in ("معايرة الآن", "حقن"))]
     assert sup and not any(b.disabled for b in sup)
 
 
-def test_demo_visitor_when_open_access_is_off(dash, monkeypatch):
-    monkeypatch.setattr(config, "OPEN_ADMIN", False)
+def test_default_visitor_is_restricted_demo_and_cannot_act(dash, system):
+    """Default (open admin OFF): the site opens as the restricted demo role; privileged controls stay disabled."""
+    assert config.OPEN_ADMIN is False
     at = dash().run()
     assert not at.exception
     assert at.session_state["role"] == "demo" and at.session_state["user"].startswith("demo-")
+    assert not any("بدون كلمة مرور" in b.label for b in at.button)        # no password-free admin entry
+    lab = dash(page="lab").run()
+    assert not lab.exception
+    priv = [b for b in lab.button if any(k in b.label for k in ("فتح الصمام", "معايرة الآن", "حقن"))]
+    assert all(b.disabled for b in priv)
     assert any("وضع العرض العام" in m.value for m in at.markdown)
 
 
@@ -217,6 +225,7 @@ def test_health_page_shows_gemini_status_without_claiming_connection(dash, monke
 
 
 @pytest.mark.parametrize("page", PAGES)
-def test_every_page_renders_with_open_access(dash, page):
+def test_every_page_renders_with_open_access(dash, page, monkeypatch):
+    monkeypatch.setattr(config, "OPEN_ADMIN", True)
     at = dash(page=page).run()
     assert not at.exception, [e.value for e in at.exception]

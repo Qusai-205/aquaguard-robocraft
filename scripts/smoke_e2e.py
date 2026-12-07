@@ -182,7 +182,7 @@ def main() -> int:
               requests.get(f"{A}/investigations/{leak['id']}", headers=dh, timeout=10).status_code == 404)
         ga = requests.post(f"{A}/auth/open_admin", headers=vis, timeout=10)
         if ga.status_code == 403:
-            check("password-free admin switched off (AQUAGUARD_OPEN_ADMIN=0)", True)
+            check("password-free supervisor refused (open admin OFF, default) (403)", True)
         else:
             gh_ = {"Authorization": f"Bearer {ga.json()['token']}"}
             check("password-free admin: supervisor session, audited",
