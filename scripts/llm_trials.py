@@ -1,13 +1,19 @@
-"""Real Claude trials: run several different goals with the LLM planner and fallback DISABLED,
-then write docs/llm_trials.md (tool sequence, Claude's reason for each call, auditor decisions,
-verdict, tokens) and docs/llm_trials.json.
+"""Real-API trials for the model planners (Gemini or Claude): run several different goals with
+fallback DISABLED, then write a sanitized report (tool sequence, the model's stated reason and
+arguments for each call, auditor decisions, verdict, model id, tokens, errors):
+  --provider gemini -> docs/gemini_trials.md / .json   (GEMINI_API_KEY in .env, free tier)
+  --provider claude -> docs/llm_trials.md / .json      (ANTHROPIC_API_KEY in .env)
+
+Only real API responses are recorded. Before any trial the script makes a real connection check;
+if it fails, nothing is written except the failure, and no result is invented.
 
 Fallback is off on purpose: if the API fails, the trial is reported as failed, never silently
 replaced by the rule planner. Each goal can be repeated to check that verdicts are stable.
 
-Needs credentials (ANTHROPIC_API_KEY in .env, or `ant auth login`). Costs a few cents per goal.
-Run:  python scripts/llm_trials.py            (8 goals)
-      python scripts/llm_trials.py --repeat 2 (each goal twice, to check consistency)
+Run:  python scripts/llm_trials.py --provider gemini            (8 goals)
+      python scripts/llm_trials.py --provider gemini --repeat 2 (each goal twice, to check consistency)
+Gemini free tier: requests are paced (GEMINI_MIN_INTERVAL_S); if the daily quota runs out the
+remaining goals are reported as not run.
 """
 from __future__ import annotations
 
@@ -39,8 +45,16 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--repeat", type=int, default=1)
     ap.add_argument("--only", type=int, nargs="*", help="indexes of GOALS to run")
+    ap.add_argument("--provider", choices=["gemini", "claude"], default="gemini")
     args = ap.parse_args()
-    if not config.has_llm_credentials():
+    mode = "gemini" if args.provider == "gemini" else "llm"
+    label = "Gemini" if mode == "gemini" else "Claude"
+    stem = "gemini_trials" if mode == "gemini" else "llm_trials"
+    if mode == "gemini":
+        if not config.has_gemini_credentials():
+            sys.exit("No GEMINI_API_KEY in .env. Create a key at https://aistudio.google.com/apikey, put it in .env, retry.\n"
+                     "Live Gemini validation: NOT VERIFIED.")
+    elif not config.has_llm_credentials():
         sys.exit("No Claude credentials. Put ANTHROPIC_API_KEY in .env (or run `ant auth login`), then retry.")
 
     config.EVIDENCE_DB = Path(tempfile.gettempdir()) / f"aquaguard_llm_trials_{int(time.time())}.db"
@@ -57,13 +71,34 @@ def main() -> None:
             raise tools.ToolError(f"{r.status_code}: {r.json().get('detail')}")
         return r.json()
     tools.Toolbox._get = tb_get
-    notify.send_operator_alert = lambda *a, **k: {"dashboard": {"sent": True}}
+    notify.send_operator_alert = lambda *a, **k: {"dashboard": {"sent": True},
+                                                  "outbox": {"sent": False, "file": None, "reason": "trial run: no files"}}
+
+    check = None
+    if mode == "gemini":
+        from aquaguard import gemini_agent
+        check = gemini_agent.check_connection()
+        print("connection check:", {k: v for k, v in check.items() if k != "reply"}, flush=True)
+        if not check["verified"]:
+            sys.exit(f"Gemini connection check failed ({check.get('category')}): {check.get('reason')}\n"
+                     "Live Gemini validation: NOT VERIFIED. No trial results written.")
+        redact = gemini_agent.redact
+    else:
+        def redact(x):
+            return x
+    quota_gone = False
 
     results = []
     picks = args.only if args.only is not None else range(len(GOALS))
     for i in picks:
         name, goal, zone, as_of = GOALS[i]
         for rep in range(args.repeat):
+            if quota_gone:
+                results.append({"case": name, "goal": goal, "zone": zone, "as_of": as_of, "repeat": rep + 1,
+                                "status": "not run (daily quota exhausted)", "mode": mode, "model": None, "verdict": None,
+                                "confidence": None, "auditor_decisions": [], "work_order": False, "tokens_in": 0,
+                                "tokens_out": 0, "seconds": 0, "planners": [], "tool_calls": [], "error": None})
+                continue
             fault_id = None
             if name == "injected stuck sensor":
                 con = analytics.connect()
@@ -72,9 +107,10 @@ def main() -> None:
                 con.commit()
                 con.close()
             t0 = time.time()
-            inv_id = store.create_investigation(goal, zone, as_of, "llm", config.ANTHROPIC_MODEL, "llm_trials")
+            inv_id = store.create_investigation(goal, zone, as_of, mode,
+                                                config.ANTHROPIC_MODEL if mode == "llm" else None, "llm_trials")
             try:
-                agent.run_investigation(inv_id, goal, datetime.fromisoformat(as_of), zone, "llm", allow_fallback=False)
+                agent.run_investigation(inv_id, goal, datetime.fromisoformat(as_of), zone, mode, allow_fallback=False)
             finally:
                 if fault_id:
                     con = analytics.connect()
@@ -91,21 +127,34 @@ def main() -> None:
                 "work_order": bool(inv["work_orders"]), "tokens_in": inv["tokens_in"], "tokens_out": inv["tokens_out"],
                 "seconds": round(time.time() - t0, 1),
                 "planners": sorted({s["planner"] for s in inv["steps"] if s["planner"]}),
-                "tool_calls": [{"tool": s["tool"], "reason": s["reason"], "input": s["input"],
-                                "error": (s["output"] or {}).get("error") if s["error"] else None} for s in calls],
-                "error": next((s["reason"] for s in inv["steps"] if s["kind"] == "error"), None),
+                "tool_calls": [{"tool": s["tool"], "reason": s["reason"], "input": s["input"], "evidence_id": s["evidence_id"],
+                                "error": redact(str((s["output"] or {}).get("error"))) if s["error"] else None} for s in calls],
+                "rejected_calls": [{"tool": s["tool"], "input": s["input"], "error": redact(str((s["output"] or {}).get("error")))}
+                                   for s in inv["steps"] if s["kind"] == "error" and s["tool"]],
+                "error": redact(next((s["reason"] for s in inv["steps"] if s["kind"] == "error"), None) or "") or None,
+                "fallback_reason": redact(inv.get("fallback_reason") or "") or None,
             })
+            if "quota_daily" in (inv.get("fallback_reason") or ""):
+                quota_gone = True
             r = results[-1]
             print(f"[{name} #{rep + 1}] {r['status']} {r['verdict']} audits={audits} calls={len(calls)} "
                   f"tokens={r['tokens_in']}/{r['tokens_out']} {r['seconds']}s", flush=True)
 
     out = config.ROOT / "docs"
-    (out / "llm_trials.json").write_text(json.dumps({"run_at": datetime.now().isoformat(timespec="seconds"),
-                                                     "model": config.ANTHROPIC_MODEL, "results": results},
-                                                    indent=2, ensure_ascii=False), encoding="utf-8")
-    lines = ["# Claude trials (real API, fallback disabled)", "",
-             f"Run {datetime.now():%Y-%m-%d %H:%M}, model `{config.ANTHROPIC_MODEL}` (escalation "
-             f"`{config.ANTHROPIC_ESCALATION_MODEL}`). Generated by `scripts/llm_trials.py`; raw data in `llm_trials.json`.", "",
+    models = sorted({r["model"] for r in results if r["model"]})
+    sdk = None
+    if mode == "gemini":
+        from importlib.metadata import version
+        sdk = f"google-genai {version('google-genai')}"
+    (out / f"{stem}.json").write_text(json.dumps({"run_at": datetime.now().isoformat(timespec="seconds"), "provider": label,
+                                                  "models": models, "sdk": sdk, "connection_check":
+                                                  {k: v for k, v in (check or {}).items() if k != "reply"},
+                                                  "fallback": "disabled", "results": results},
+                                                 indent=2, ensure_ascii=False), encoding="utf-8")
+    lines = [f"# {label} trials (real API, fallback disabled)", "",
+             f"Run {datetime.now():%Y-%m-%d %H:%M}, provider **{label}**, model(s) `{', '.join(models) or '-'}`"
+             + (f", SDK {sdk}" if sdk else "") + f". Generated by `scripts/llm_trials.py --provider {args.provider}`; "
+             f"raw data in `{stem}.json`. These are real API responses, not mocks; API keys are never written.", "",
              "| # | Case | Status | Verdict | Auditor | Work order | Tool calls | Tokens in/out | s |",
              "|---|---|---|---|---|---|---|---|---|"]
     for k, r in enumerate(results, 1):
@@ -117,16 +166,21 @@ def main() -> None:
         for name in dict.fromkeys(r["case"] for r in results):
             c = Counter(r["verdict"] for r in results if r["case"] == name)
             lines.append(f"- {name}: " + ", ".join(f"{v} x{n}" for v, n in c.items()))
-    lines += ["", "## Tool sequence and Claude's stated reason for each call", ""]
+    lines += ["", f"## Tool sequence, arguments and {label}'s stated reason for each call", ""]
     for k, r in enumerate(results, 1):
         lines += [f"### {k}. {r['case']} (run {r['repeat']}) - {r['goal']}", ""]
+        lines.append(f"Model `{r['model']}` · status {r['status']} · verdict {r['verdict']} · planners {r['planners']}")
+        lines.append("")
         if r["error"]:
             lines.append(f"> error: {r['error']}")
         for j, c in enumerate(r["tool_calls"], 1):
-            lines.append(f"{j}. `{c['tool']}` - {c['reason'] or ''}" + (f"  (tool error: {c['error']})" if c["error"] else ""))
+            lines.append(f"{j}. `{c['tool']}` {json.dumps(c['input'], ensure_ascii=False)} [{c['evidence_id']}] - {c['reason'] or ''}"
+                         + (f"  (tool error: {c['error']})" if c["error"] else ""))
+        for c in r.get("rejected_calls", []):
+            lines.append(f"- rejected before execution: `{c['tool']}` {json.dumps(c['input'], ensure_ascii=False)} - {c['error']}")
         lines.append("")
-    (out / "llm_trials.md").write_text("\n".join(lines), encoding="utf-8")
-    print(f"wrote docs/llm_trials.md and docs/llm_trials.json ({len(results)} runs)")
+    (out / f"{stem}.md").write_text("\n".join(lines), encoding="utf-8")
+    print(f"wrote docs/{stem}.md and docs/{stem}.json ({len(results)} runs)")
 
 
 if __name__ == "__main__":

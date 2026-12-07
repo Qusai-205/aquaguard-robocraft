@@ -176,6 +176,59 @@
         ]
       }
     },
+    "phase_one_indicators": {
+      "investigation_time_s": {
+        "median": 0.46,
+        "p90": 0.62,
+        "n": 573,
+        "note": "machine time of the offline rule planner for alert -> audited verdict; Gemini runs take about 50-140 s (docs/gemini_trials_run*.md). No manual baseline was timed."
+      },
+      "false_alerts_per_week": {
+        "value": 0.038,
+        "basis": "false leak verdicts on stable windows / 52 weeks of 2019, zones A and C, one check every 2 days (a continuous monitor checks more often, so this is a lower bound)"
+      },
+      "zone_ranking": {
+        "true_zone_ranked_first": {
+          "count": 11,
+          "of": 19,
+          "rate": 0.579,
+          "ci95": [
+            0.363,
+            0.769
+          ]
+        },
+        "balance_zone_ranked_first": {
+          "count": 12,
+          "of": 19,
+          "rate": 0.632,
+          "ci95": [
+            0.41,
+            0.809
+          ]
+        },
+        "mean_rank_true_zone": 1.58,
+        "basis": "rank_zones 24 h after each 2019 leak start; B has no flow meter, so its leaks can only be sized through A's balance (balance zone)"
+      },
+      "four_cases_agree": {
+        "count": 3,
+        "of": 3,
+        "rate": 1.0,
+        "ci95": [
+          0.438,
+          1.0
+        ]
+      },
+      "auditable_decisions": {
+        "count": 573,
+        "of": 573,
+        "rate": 1.0,
+        "ci95": [
+          0.993,
+          1.0
+        ]
+      },
+      "auditable_basis": "share of evaluation investigations whose final submission passed through the independent auditor with every claim citing stored, successful evidence (operator decisions are checked separately by scripts/smoke_e2e.py)"
+    },
     "leakage_controls": [
       "forecast trained on 2018 only",
       "ground truth read only by this script",
@@ -186,7 +239,7 @@
       "zone B has no flow meter; its leaks are evaluated through zone A's balance",
       "a 'growing leak' window can contain a real but old leak, so leak verdicts there are not counted as false alerts; they are reported separately"
     ],
-    "runtime_minutes": 3.2
+    "runtime_minutes": 11.0
   },
   "leaks": [
     {
@@ -2987,5 +3040,258 @@
       "verdict": "explained_by_demand"
     }
   ],
-  "run_at": "2026-12-07T16:06:32"
+  "ranking": [
+    {
+      "link": "p523",
+      "true_zone": "A",
+      "at": "2019-01-16 23:00:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p827",
+      "true_zone": "A",
+      "at": "2019-01-25 18:30:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p280",
+      "true_zone": "C",
+      "at": "2019-02-11 13:05:00",
+      "order": [
+        "C",
+        "A",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p653",
+      "true_zone": "A",
+      "at": "2019-03-04 13:10:00",
+      "order": [
+        "C",
+        "B",
+        "A"
+      ],
+      "rank_true_zone": 3,
+      "rank_balance_zone": 3
+    },
+    {
+      "link": "p710",
+      "true_zone": "A",
+      "at": "2019-03-25 14:15:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p514",
+      "true_zone": "A",
+      "at": "2019-04-03 20:40:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p331",
+      "true_zone": "A",
+      "at": "2019-04-21 10:10:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p193",
+      "true_zone": "A",
+      "at": "2019-05-20 10:40:00",
+      "order": [
+        "C",
+        "B",
+        "A"
+      ],
+      "rank_true_zone": 3,
+      "rank_balance_zone": 3
+    },
+    {
+      "link": "p277",
+      "true_zone": "C",
+      "at": "2019-05-31 21:55:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 2,
+      "rank_balance_zone": 2
+    },
+    {
+      "link": "p142",
+      "true_zone": "A",
+      "at": "2019-06-13 19:55:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p680",
+      "true_zone": "B",
+      "at": "2019-07-11 08:45:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 3,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p586",
+      "true_zone": "A",
+      "at": "2019-07-27 14:40:00",
+      "order": [
+        "A",
+        "B",
+        "C"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p721",
+      "true_zone": "A",
+      "at": "2019-08-03 03:00:00",
+      "order": [
+        "A",
+        "B",
+        "C"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p800",
+      "true_zone": "A",
+      "at": "2019-08-17 14:00:00",
+      "order": [
+        "C",
+        "A",
+        "B"
+      ],
+      "rank_true_zone": 2,
+      "rank_balance_zone": 2
+    },
+    {
+      "link": "p123",
+      "true_zone": "A",
+      "at": "2019-09-14 20:05:00",
+      "order": [
+        "C",
+        "A",
+        "B"
+      ],
+      "rank_true_zone": 2,
+      "rank_balance_zone": 2
+    },
+    {
+      "link": "p455",
+      "true_zone": "A",
+      "at": "2019-10-04 14:00:00",
+      "order": [
+        "C",
+        "A",
+        "B"
+      ],
+      "rank_true_zone": 2,
+      "rank_balance_zone": 2
+    },
+    {
+      "link": "p762",
+      "true_zone": "A",
+      "at": "2019-10-10 10:15:00",
+      "order": [
+        "C",
+        "A",
+        "B"
+      ],
+      "rank_true_zone": 2,
+      "rank_balance_zone": 2
+    },
+    {
+      "link": "p426",
+      "true_zone": "A",
+      "at": "2019-10-26 13:25:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p879",
+      "true_zone": "A",
+      "at": "2019-11-21 11:55:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    }
+  ],
+  "four_cases": [
+    {
+      "case": "leak",
+      "zone": "A",
+      "as_of": "2019-01-17 06:00:00",
+      "expected": "leak_suspected",
+      "verdict": "leak_suspected"
+    },
+    {
+      "case": "explained by demand",
+      "zone": "A",
+      "as_of": "2019-01-10 12:00:00",
+      "expected": "explained_by_demand",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "case": "no flow meter",
+      "zone": "B",
+      "as_of": "2019-07-12 12:00:00",
+      "expected": "undetermined",
+      "verdict": "undetermined"
+    }
+  ],
+  "run_at": "2026-12-07T19:25:09"
 }
