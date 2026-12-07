@@ -122,7 +122,8 @@ class LLMInvestigator:
                 args = dict(c.input or {})
                 reason = args.pop("reason", None)
                 out = self.tb.run(c.name, args, reason)
-                if c.name == "submit_findings" and out.get("decision") == "return_to_investigator":
+                if c.name == "submit_findings" and out.get("decision") in ("return_to_investigator",
+                                                                           "downgrade_to_undetermined"):
                     rejections += 1
                 results.append({"type": "tool_result", "tool_use_id": c.id,
                                 "content": json.dumps(out, ensure_ascii=False, default=str)[:12000],

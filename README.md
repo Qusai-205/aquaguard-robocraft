@@ -19,7 +19,9 @@
 setup.bat
 ```
 
-يُنشئ البيئة، ويثبّت الحزم، وينزّل بيانات BattLeDIM من Zenodo (~90 MB)، ويجهّز قاعدة القياسات، ويدرّب نموذج التوقع. يستغرق 5–10 دقائق.
+يُنشئ البيئة، ويثبّت الحزم، ويولّد أسراراً محلية عشوائية في `.env` مع حسابَي دخول أوليين، وينزّل بيانات BattLeDIM من Zenodo (~90 MB)، ويجهّز قاعدة القياسات، ويدرّب نموذج التوقع. يستغرق 5–10 دقائق.
+
+كلمات مرور حسابَي العرض (`supervisor` و`operator`) تُكتب في `data/demo_credentials.txt`. هذا الملف لا يُرفع إلى المستودع.
 
 الخطوات نفسها يدوياً (أي نظام تشغيل):
 
@@ -28,6 +30,7 @@ python -m venv .venv
 .venv\Scripts\activate          # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
 copy .env.example .env          # Linux/macOS: cp .env.example .env
+python scripts/manage_operators.py init     # أسرار محلية عشوائية + أول حسابين
 python scripts/download_data.py
 python scripts/prepare_data.py
 python scripts/train_forecast.py
@@ -42,14 +45,22 @@ start.bat --sim        REM بدون عتاد: يشغّل محاكي ESP32
 start.bat              REM مع لوحة ESP32 الحقيقية
 ```
 
-ثم افتح **http://localhost:8501**. الخدمات: الوكيل 8100، والقياسات 8101، والتوقع 8102، واللوحة 8501.
+ثم افتح **http://localhost:8501** وسجّل الدخول من الشريط الجانبي. الخدمات: الوكيل 8100، والقياسات 8101، والتوقع 8102، واللوحة 8501.
+
+| الدور | ماذا يستطيع |
+|---|---|
+| `viewer` | قراءة التحقيقات والأوامر فقط |
+| `operator` | بدء تحقيق، والموافقة على أمر أو تعديله أو رفضه، وتسجيل نتيجة الفحص |
+| `supervisor` | كل ما سبق، وعزل صمام المختبر، والأوامر اليدوية للصمام، وحقن الأعطال، والمعايرة، وسجل التدقيق الأمني |
+
+لإضافة حساب: `python scripts/manage_operators.py add <الاسم> <الدور>`.
 
 ## 4) الحالة الموصى بتجربتها أولاً
 
 1. تبويب **🔎 التحقيق**، ثم «حالة جاهزة»، واختر **«تسرب في المنطقة A (بعد بدء تسرب p523)»** (التاريخ 2019-01-17 06:00)، ثم **ابدأ التحقيق**.
 2. راقب الوكيل خطوة بخطوة. كل خطوة تعرض الأداة وسبب استدعائها ورقم الدليل (E1, E2…) ونتيجتها الخام.
 3. يوافق المدقق المستقل (✅ لكل قاعدة)، ثم يُرسل تنبيه وتُصاغ مسودة أمر فحص، ويتوقف الوكيل: «⏸️ نقطة الموافقة البشرية».
-4. تبويب **✅ الموافقة البشرية**: راجع الأدلة والطاقة المقدّرة كنطاق، واكتب اسمك، ثم **موافقة وإرسال**.
+4. تبويب **✅ الموافقة البشرية**: راجع الأدلة والطاقة المقدّرة كنطاق، ثم **موافقة وإرسال**. يُسجَّل القرار باسم الحساب الداخل، لا باسم مكتوب.
 5. تحقق من الأثر خارج المحادثة: ملف أمر العمل في `data/outbox/`، وإشعار الهاتف إن ضبطت `NTFY_TOPIC`، وسجل القرار في تبويب **📒 السجل**.
 
 ### مدخلات تجريبية أخرى جاهزة
@@ -67,26 +78,45 @@ start.bat              REM مع لوحة ESP32 الحقيقية
 ## 5) تشغيل بدون واجهة
 
 ```bash
-curl -X POST localhost:8100/investigations -H "Content-Type: application/json" ^
+curl -X POST localhost:8100/auth/login -H "Content-Type: application/json" -d "{\"username\":\"operator\",\"password\":\"...\"}"
+curl -X POST localhost:8100/investigations -H "Authorization: Bearer <token>" -H "Content-Type: application/json" ^
      -d "{\"goal\":\"حقق في تنبيهات المنطقة A\",\"as_of\":\"2019-01-17 06:00\"}"
-curl localhost:8100/investigations/<id>
+curl -H "Authorization: Bearer <token>" localhost:8100/investigations/<id>
 ```
+
+وثائق كل الواجهات تفاعلياً على `http://localhost:8100/docs`.
 
 ## 6) الاختبارات والتقييم
 
 ```bash
-python -m pytest -q            # 13 اختباراً: الطاقة، قواعد المدقق، رفض البيانات المستقبلية، عدم ثبات المخرجات
-python scripts/evaluate.py     # تقييم على 19 تسرباً في BattLeDIM 2019 (حوالي 5 دقائق)
+python -m pytest -q             # 53 اختباراً (حوالي 20 ثانية، بدون شبكة وبدون مفتاح)
+python scripts/evaluate.py      # التقييم على BattLeDIM 2019 (حوالي 3–5 دقائق)
+python scripts/llm_trials.py    # تجارب Claude الحقيقية: 8 أهداف، والاحتياطي معطّل (يحتاج مفتاحاً)
 ```
 
-النتيجة محفوظة في `docs/evaluation_results.json`، ومشروحة في [docs/TECHNICAL.md](docs/TECHNICAL.md).
+| ملف الاختبار | ما يغطيه |
+|---|---|
+| `tests/test_core.py` | معادلات الطاقة، وقواعد المدقق، ورفض البيانات المستقبلية، واختلاف المخرجات باختلاف المدخلات |
+| `tests/test_integration.py` | تحقيق كامل عبر الواجهات والأدوات الخارجية، والتحقق من الأدلة، والموافقة والإرسال، والدخول والأدوار، وتوقيع أوامر الجهاز ومنع تكرارها وانتهاؤها، والطلبات المتزامنة، والمدخلات الغريبة، وتعطل خدمة |
+| `tests/test_llm_loop.py` | حلقة أدوات Claude بعميل وهمي: اختيار الأدوات ومدخلاتها، ورفض المدقق ثم إعادة المحاولة، والتصعيد، وتعطل الـ API مع وسم الاحتياطي، والوضع الصارم |
+
+النتائج محفوظة في `docs/evaluation_results.json`، ومشروحة في [docs/TECHNICAL.md](docs/TECHNICAL.md). تقرير الجاهزية في [docs/READINESS.md](docs/READINESS.md).
 
 ## 7) خطة بديلة في الجلسة المباشرة
 
-- **انقطاع الإنترنت أو تعطل Claude API:** يتحول الوكيل تلقائياً إلى المخطِّط الاحتياطي، ويُسجَّل ذلك في الخطوات. الأدوات كلها محلية.
+- **انقطاع الإنترنت أو تعطل Claude API:** يتحول الوكيل إلى المخطِّط الاحتياطي، ويظهر شريط أحمر يذكر السبب. كل خطوة بعدها موسومة «مخطِّط قواعد»، فلا تُعرض كقرار من Claude. لإثبات أن القرار من Claude وحده، أطفئ خيار «أكمل بالمخطِّط الاحتياطي»: عند فشل الـ API يتوقف التحقيق بدل التحويل.
 - **تعطل العتاد:** `start.bat --sim`، وكل قراءة من المحاكي موسومة `simulator`.
 
-## 8) هيكل المستودع
+## 8) الأمان
+
+ملخص، والتفاصيل في [docs/SECURITY.md](docs/SECURITY.md):
+- لا أسرار افتراضية في الكود. إذا كان السر فارغاً أو ضعيفاً، تتعطل الميزة المرتبطة به بدل أن تعمل بقيمة افتراضية.
+- الموافقة تحتاج دخولاً بدور `operator` على الأقل، وعزل الصمام يحتاج `supervisor`.
+- الموافقات المتزامنة أو المكررة لا تُرسل الأمر إلا مرة واحدة.
+- أوامر الجهاز موقّعة، وتنتهي صلاحيتها، وتُسلَّم مرة واحدة، والجهاز يرفض المكرر منها.
+- كل دخول وقرار وأمر جهاز ومحاولة مرفوضة يُسجَّل في سجل التدقيق.
+
+## 9) هيكل المستودع
 
 ```
 aquaguard/      منطق النظام: agent.py (المخطِّطان)، tools.py (الأدوات)، auditor.py (المدقق)،
@@ -95,6 +125,7 @@ services/       telemetry_api.py (8101)، forecast_api.py (8102)، agent_api.py 
 app/            dashboard.py: واجهة المشغّل (Streamlit)
 firmware/       aquaguard_lab/: كود ESP32
 tools/          esp32_simulator.py
-scripts/        download_data / prepare_data / train_forecast / evaluate
-docs/           TECHNICAL.md، DATA_STATEMENT.md، HARDWARE.md، DEMO_SCRIPT.md
+scripts/        download_data / prepare_data / train_forecast / evaluate / llm_trials / manage_operators / build_docs
+tests/          test_core / test_integration / test_llm_loop
+docs/           TECHNICAL.md، DATA_STATEMENT.md، HARDWARE.md، DEMO_SCRIPT.md، SECURITY.md، READINESS.md
 ```

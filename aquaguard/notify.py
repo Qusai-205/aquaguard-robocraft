@@ -20,7 +20,10 @@ from . import config
 def _outbox(name: str, text: str) -> str:
     path = config.OUTBOX_DIR / f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{name}.md"
     path.write_text(text, encoding="utf-8")
-    return str(path.relative_to(config.ROOT))
+    try:
+        return str(path.relative_to(config.ROOT))
+    except ValueError:   # outbox configured outside the project folder
+        return str(path)
 
 
 def _ntfy(title: str, text: str, priority: str = "default", tags: str = "droplet") -> dict:
