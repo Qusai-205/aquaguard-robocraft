@@ -1,0 +1,125 @@
+# Live Gemini validation (manual). Lives on the default branch so it can be launched with
+# "Run workflow", and tests the code of a chosen branch OF THIS REPOSITORY (default: the Gemini
+# feature branch) without merging that branch.
+#
+# What it does: downloads the real BattLeDIM data, builds the telemetry DB and trains the forecast
+# models, runs the automated tests (no key), then runs real Gemini investigations with the offline
+# fallback DISABLED and checks the evidence: Gemini-labelled steps, real tool calls with evidence
+# ids, an independent audit, nothing dispatched without a human. The sanitized report is uploaded
+# as an artifact and summarised on the run page.
+#
+# Security
+# - Trigger: workflow_dispatch only (needs write access to this repository). There is no
+#   pull_request / pull_request_target trigger, so fork or untrusted PR code never sees the secret.
+# - Checkout is pinned to this repository; the branch name is validated.
+# - secrets.GEMINI_API_KEY is given to ONE step only (the investigations). GitHub masks it in logs;
+#   the code never prints it and redacts key-like strings from every stored error and report.
+# - Read-only GITHUB_TOKEN, git credentials not persisted. Free tier only; nothing enables billing.
+name: Gemini live test
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch of this repository to test (must contain the Gemini agent)"
+        required: true
+        default: "feature/gemini-agent-integration"
+      goals:
+        description: "Goal indexes 0-7, space separated (empty = all 8). Fewer goals use less free-tier quota."
+        required: false
+        default: "0 2"
+      model:
+        description: "Optional GEMINI_MODEL (empty = first available of gemini-2.5-flash, gemini-2.5-flash-lite, gemini-flash-latest)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gemini-live-test
+  cancel-in-progress: false
+
+jobs:
+  live:
+    if: github.repository == 'Qusai-205/aquaguard-robocraft'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Validate inputs
+        env:
+          REF: ${{ inputs.ref }}
+          GOALS: ${{ inputs.goals }}
+          MODEL: ${{ inputs.model }}
+        run: |
+          [[ "$REF" =~ ^[A-Za-z0-9._/-]+$ && "$REF" != *..* ]] || { echo "invalid branch name"; exit 1; }
+          [[ "$GOALS" =~ ^[0-7\ ]*$ ]] || { echo "goals must be digits 0-7 separated by spaces"; exit 1; }
+          [[ "$MODEL" =~ ^[A-Za-z0-9.-]*$ ]] || { echo "invalid model name"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Check the branch has the Gemini agent
+        run: |
+          test -f aquaguard/gemini_agent.py || { echo "branch has no aquaguard/gemini_agent.py"; exit 1; }
+          test -f scripts/verify_gemini_trials.py || { echo "branch has no scripts/verify_gemini_trials.py"; exit 1; }
+          git log -1 --format='Testing %H (%s)'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Cache BattLeDIM raw data
+        uses: actions/cache@v4
+        with:
+          path: data/raw
+          key: battledim-${{ hashFiles('scripts/download_data.py') }}
+
+      - name: Prepare real dataset and forecast models (no secrets)
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          python scripts/download_data.py
+          python scripts/prepare_data.py
+          python scripts/train_forecast.py
+
+      - name: Automated tests (offline, no secrets)
+        env:
+          PYTHONUTF8: "1"
+        run: python -m pytest -q
+
+      - name: Real Gemini investigations (fallback disabled)
+        env:
+          PYTHONUTF8: "1"
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ inputs.model }}
+          GOALS: ${{ inputs.goals }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then echo "GEMINI_API_KEY secret is not available to this run"; exit 1; fi
+          if [ -n "$GOALS" ]; then python scripts/llm_trials.py --provider gemini --only $GOALS
+          else python scripts/llm_trials.py --provider gemini; fi
+
+      - name: Verify tool calls, audit and labels
+        if: always()
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: python scripts/verify_gemini_trials.py | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload sanitized report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemini-trials
+          path: |
+            docs/gemini_trials.md
+            docs/gemini_trials.json
+          if-no-files-found: warn
+          retention-days: 30
