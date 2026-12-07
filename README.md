@@ -89,7 +89,7 @@ curl -H "Authorization: Bearer <token>" localhost:8100/investigations/<id>
 ## 6) الاختبارات والتقييم
 
 ```bash
-python -m pytest -q             # 53 اختباراً (حوالي 20 ثانية، بدون شبكة وبدون مفتاح)
+python -m pytest -q             # 55 اختباراً (حوالي 20 ثانية، بدون شبكة وبدون مفتاح)
 python scripts/evaluate.py      # التقييم على BattLeDIM 2019 (حوالي 3–5 دقائق)
 python scripts/llm_trials.py    # تجارب Claude الحقيقية: 8 أهداف، والاحتياطي معطّل (يحتاج مفتاحاً)
 ```

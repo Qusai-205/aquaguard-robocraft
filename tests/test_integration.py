@@ -367,3 +367,24 @@ def test_no_default_secrets_in_code():
         assert not re.search(r'getenv\("AQUAGUARD_(DEVICE_TOKEN|OPS_TOKEN|SECRET_KEY)", "[^"]+"\)', text), f
         assert not re.search(r"sk-ant-[A-Za-z0-9]", text), f
     _ = datetime  # keep import used
+
+
+# ===================================================================== stability / missing data
+def test_repeated_runs_give_the_same_verdict_and_path(system):
+    op = system["login"]("op")
+    runs = [run_case(system, op) for _ in range(3)]
+    assert len({r["verdict"] for r in runs}) == 1 and len({r["confidence"] for r in runs}) == 1
+    paths = {tuple(s["tool"] for s in r["steps"] if s["kind"] == "tool") for r in runs}
+    assert len(paths) == 1
+
+
+def test_missing_data_is_not_called_a_leak(system):
+    sup = system["login"]("sup")
+    a = system["agent"]
+    assert a.post("/faults", headers=sup, json={"sensor": "p227", "kind": "dropout", "start": "2019-01-16 06:00",
+                                                "end": "2019-01-17 06:00"}).status_code == 200
+    try:
+        inv = run_case(system, sup)
+        assert inv["verdict"] in ("sensor_fault", "undetermined")
+    finally:
+        a.delete("/faults", headers=sup)
