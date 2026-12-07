@@ -53,18 +53,18 @@ def estimate(zone: str, volume_low: float, volume_high: float, volume_units: str
     if cfg["kind"] == "pumped":
         h_lo, h_hi = _pump_head_range(cfg["pump_curve_q_h"])
         eff = PUMP_EFF
-        basis = f"PUMP_1 curve from L-TOWN.inp at {PUMP_FLOW_RANGE[0]:.0f}-{PUMP_FLOW_RANGE[1]:.0f} m3/h; efficiency {eff}"
+        basis = f"منحنى المضخة PUMP_1 من ملف L-TOWN.inp عند تدفق {PUMP_FLOW_RANGE[0]:.0f}-{PUMP_FLOW_RANGE[1]:.0f} m3/h؛ كفاءة {eff}"
         labels["head"] = "model (pump curve)"
     elif cfg["kind"] == "lab_pump":
         h_lo, h_hi = cfg["head_m"]
         eff = tuple(cfg["efficiency"])
-        basis = "small lab pump, declared head and efficiency"
+        basis = "مضخة مختبر صغيرة؛ ارتفاع وكفاءة مُعلنان (فرضية)"
         labels["head"] = "hypothesis (lab rig)"
     else:
         h_lo, h_hi = CONTEXT_HEAD
         eff = CONTEXT_EFF
-        basis = ("zone is gravity-fed in the benchmark model (model energy = 0). Range shown assumes the water "
-                 "was pumped, as in most Jordanian supply systems.")
+        basis = ("المنطقة تُغذّى بالجاذبية في النموذج المرجعي (طاقة النموذج = 0). النطاق المعروض يفترض أن الماء "
+                 "ضُخّ كما في معظم أنظمة التزويد في الأردن (فرضية سياق).")
         labels["head"] = "hypothesis (context)"
 
     e_lo = specific_energy(h_lo, eff[1])   # lowest head, best efficiency
