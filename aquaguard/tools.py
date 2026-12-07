@@ -291,7 +291,12 @@ class Toolbox:
         a = self.audits[-1]
         details = {"verdict": a["verdict"], "confidence": a["adjusted_confidence"], "auditor": a["decision"],
                    "zone": a["findings"]["zone"], "issues": a["issues"]}
-        channels = notify.send_operator_alert(self.inv_id, severity, message, details)
+        if store.investigation_scope(self.inv_id)[0] == "demo":
+            # public demo: the alert is shown in the visitor's own session only, never sent to real channels
+            off = {"sent": False, "reason": "public demo session: no external notifications"}
+            channels = {"dashboard": {"sent": True}, "outbox": dict(off), "ntfy": dict(off), "telegram": dict(off)}
+        else:
+            channels = notify.send_operator_alert(self.inv_id, severity, message, details)
         store.add_alert(self.inv_id, severity, message, channels)
         self.alert_sent = True
         return {"sent": True, "channels": {k: v.get("sent") for k, v in channels.items()},
@@ -316,5 +321,7 @@ class Toolbox:
                 "evidence_ids": sorted({r for c in a["findings"]["claims"] for r in c["evidence"]})}
         wo_id = store.create_work_order(self.inv_id, zone, a["work_order_type"], priority, title, body)
         self.work_order_id = wo_id
-        return {"work_order_id": wo_id, "status": "pending_approval",
-                "note": "Waiting for the operator. Nothing has been sent to the field."}
+        status = (store.get_work_order(wo_id) or {}).get("status", "pending_approval")
+        return {"work_order_id": wo_id, "status": status,
+                "note": "Public demo draft: it can never be approved or dispatched." if status == "demo_draft"
+                else "Waiting for the operator. Nothing has been sent to the field."}

@@ -75,16 +75,53 @@ h1, h2, h3 {{ letter-spacing: -0.2px; }}
 .ag-src {{ font-size: 0.72rem; color: {C['muted']}; border: 1px dashed {C['line']}; border-radius: 6px; padding: 1px 7px; margin-right: 6px; }}
 .stButton > button {{ border-radius: 10px; }}
 div[data-testid="stExpander"] {{ border-radius: 12px; border-color: {C['line']}; background: #0f1d31; }}
+/* no developer chrome for visitors (the toolbar itself stays: it holds the sidebar button on mobile): actions, deploy button, main menu, footer, top decoration */
+[data-testid="stToolbarActions"], [data-testid="stAppDeployButton"], [data-testid="stMainMenu"], #MainMenu, footer,
+[data-testid="stDecoration"], [data-testid="stStatusWidget"] {{ display: none !important; }}
+/* RTL: sidebar, widget labels, radios/checkboxes, inputs and alerts read right-to-left */
+[data-testid="stSidebar"] *, [data-testid="stWidgetLabel"], [data-testid="stAlert"], .stRadio, .stCheckbox,
+[data-testid="stExpander"] summary, [data-testid="stTabs"] [role="tablist"] {{ direction: rtl; text-align: right; }}
+.stTextInput input, .stTextArea textarea, [data-baseweb="select"] {{ direction: rtl; text-align: right; }}
+.stDateInput input, .stTimeInput input, input[type="password"] {{ direction: ltr; text-align: right; }}
+[data-testid="stSidebarCollapseButton"], [data-testid="stExpandSidebarButton"] {{ direction: ltr; }}
+/* RTL: a collapsed sidebar is shifted the wrong way and stays as a squeezed strip - hide it outright */
+[data-testid="stSidebar"][data-collapsed="true"] {{ display: none !important; }}
+.ag-demo {{ background: linear-gradient(90deg, rgba(68,212,241,0.14), rgba(167,139,250,0.10)); border: 1px solid {C['cyan']};
+           border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; font-size: 0.9rem; }}
+.ag-demo b {{ color: {C['cyan']}; }}
+/* small screens: tighter spacing, smaller type, stacked stage chips, no fixed card heights */
+@media (max-width: 768px) {{
+  .block-container {{ padding: 0.8rem 0.7rem 2rem; }}
+  .ag-hero {{ padding: 12px 14px; }} .ag-hero h1 {{ font-size: 1.2rem; }} .ag-hero p {{ font-size: 0.85rem; }}
+  .ag-kpi {{ min-height: 0; padding: 10px 12px; }} .ag-kpi .val {{ font-size: 1.25rem; }}
+  .ag-stage {{ min-width: 46%; font-size: 0.72rem; }}
+  .ag-step {{ padding: 8px 10px; }}
+  [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; gap: 0.5rem; }}
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {{ min-width: 100% !important; flex: 1 1 100% !important; }}
+}}
 </style>
 """
 
 
 # ------------------------------------------------------------------ API
+def visitor_id() -> str | None:
+    """The browser's address as Streamlit sees it (None when unknown, e.g. in tests)."""
+    try:
+        ip = st.context.ip_address
+    except Exception:  # noqa: BLE001 - older Streamlit / no script context
+        return None
+    return ip if isinstance(ip, str) and ip and all(ch.isalnum() or ch in ".:_-" for ch in ip) and len(ip) <= 64 else None
+
+
 def api(method: str, url: str, **kw):
     """Call a service. Calls to the agent carry the operator's session token. Returns (data, error)."""
     try:
-        if url.startswith(AGENT) and st.session_state.get("token"):
-            kw.setdefault("headers", {})["Authorization"] = f"Bearer {st.session_state['token']}"
+        if url.startswith(AGENT):
+            if st.session_state.get("token"):
+                kw.setdefault("headers", {})["Authorization"] = f"Bearer {st.session_state['token']}"
+            vis = visitor_id()
+            if vis:   # per-visitor public-demo limits (the agent trusts this header only from this machine)
+                kw.setdefault("headers", {})["X-AquaGuard-Visitor"] = vis
         r = requests.request(method, url, timeout=kw.pop("timeout", 20), **kw)
         if r.status_code == 401 and url.startswith(AGENT) and st.session_state.get("token"):
             st.session_state.pop("token", None)

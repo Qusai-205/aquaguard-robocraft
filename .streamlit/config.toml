@@ -9,5 +9,10 @@ font = "sans serif"
 [server]
 headless = true
 
+[client]
+# visitors see the app only: no developer toolbar or "Deploy" menu, no stack traces
+toolbarMode = "minimal"
+showErrorDetails = "none"
+
 [browser]
 gatherUsageStats = false

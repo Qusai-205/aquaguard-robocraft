@@ -37,6 +37,20 @@ GEMINI_MIN_INTERVAL_S = float(os.getenv("GEMINI_MIN_INTERVAL_S", "6.5"))   # fre
 GEMINI_MAX_RETRY_WAIT_S = float(os.getenv("GEMINI_MAX_RETRY_WAIT_S", "120"))
 MAX_AGENT_STEPS = int(os.getenv("AQUAGUARD_MAX_STEPS", "24"))
 
+# Public demo (judges open the dashboard without a password). A demo session is an anonymous, signed,
+# short-lived token with the lowest role: it can read its OWN investigations and start a limited number
+# of new ones; it can never decide work orders, touch the lab rig, faults, provider checks or the audit log.
+# The limits below are enforced by the agent service and protect the Gemini free-tier quota.
+PUBLIC_DEMO = os.getenv("AQUAGUARD_PUBLIC_DEMO", "1").strip().lower() not in ("0", "false", "no", "off")
+DEMO_SESSION_SECONDS = int(os.getenv("DEMO_SESSION_SECONDS", "7200"))
+DEMO_SESSIONS_PER_CLIENT_HOUR = int(os.getenv("DEMO_SESSIONS_PER_CLIENT_HOUR", "20"))
+DEMO_MAX_RUNNING = int(os.getenv("DEMO_MAX_RUNNING", "2"))              # demo investigations running at once (all visitors)
+DEMO_MAX_PER_SESSION = int(os.getenv("DEMO_MAX_PER_SESSION", "3"))      # per demo session (2 h)
+DEMO_MAX_PER_CLIENT_HOUR = int(os.getenv("DEMO_MAX_PER_CLIENT_HOUR", "4"))  # per visitor address, any session
+DEMO_DAILY_RUNS = int(os.getenv("DEMO_DAILY_RUNS", "150"))              # all demo investigations per day
+DEMO_GEMINI_DAILY_RUNS = int(os.getenv("DEMO_GEMINI_DAILY_RUNS", "25"))  # demo Gemini investigations per day
+DEMO_GEMINI_DAILY_TOKENS = int(os.getenv("DEMO_GEMINI_DAILY_TOKENS", "1500000"))  # demo Gemini input+output tokens per day
+
 # Secrets have NO defaults. Missing or weak values disable the feature (fail closed).
 # setup.bat / `python scripts/manage_operators.py init` generate random values into .env.
 DEVICE_TOKEN = os.getenv("AQUAGUARD_DEVICE_TOKEN", "").strip()   # shared with the ESP32 (firmware config.h)

@@ -10,7 +10,7 @@ clearly labelled) so it needs no API key:
   4. missing sensor data (injected dropout on flow meter p227): not called a leak
   5. human approval with edited actions -> receipt (outbox file on disk), replay refused (409)
   6. rejection -> receipt, nothing dispatched
-  7. no login (401); forged token cannot decide (401)
+  7. no login (401); forged token cannot decide (401); public demo: runs, cannot decide, isolated
   8. optional: --provider gemini runs case 2 with Gemini, fallback disabled (needs GEMINI_API_KEY in .env)
 
 Writes docs/e2e_results.md with the values actually observed. Exit code 0 only if every check passed.
@@ -150,6 +150,29 @@ def main() -> int:
     r = requests.post(f"{A}/work_orders/{wo2}/decision", headers={"Authorization": "Bearer forged"}, json={"decision": "approve"},
                       timeout=10)
     check("forged token cannot decide (401)", r.status_code == 401)
+
+    # 7b public demo (no password): runs and sees its own investigation, cannot decide, isolated from operators
+    dr = requests.post(f"{A}/auth/demo", timeout=10)
+    if check("public demo session without password", dr.ok and dr.json().get("role") == "demo", dr.text[:80] if not dr.ok else ""):
+        dh = {"Authorization": f"Bearer {dr.json()['token']}"}
+        dinv = investigate(dh, "حقق في تنبيهات المنطقة A وحدد إن كانت تستحق إرسال فريق صيانة", "A", "2019-01-17 06:00")
+        dwo = (dinv.get("work_orders") or [{}])[0]
+        check("demo run: tools + evidence + independent audit visible", dinv["id"].startswith("DEMO-")
+              and any(s["kind"] == "audit" for s in dinv["steps"]) and all(s["evidence_id"] for s in dinv["steps"] if s["kind"] == "tool"),
+              summary(dinv))
+        check("demo draft is practice-only (demo_draft)", dwo.get("status") == "demo_draft", str(dwo.get("id")))
+        check("demo cannot approve (403)", requests.post(f"{A}/work_orders/{dwo.get('id')}/decision", headers=dh, timeout=10,
+                                                         json={"decision": "approve"}).status_code == 403)
+        check("operator cannot approve a demo draft (403)", requests.post(f"{A}/work_orders/{dwo.get('id')}/decision", headers=op,
+                                                                          timeout=10, json={"decision": "approve"}).status_code == 403)
+        check("demo cannot touch lab rig / faults / audit log (403)",
+              [requests.request(m, f"{A}{u}", headers=dh, timeout=10, json=j).status_code for m, u, j in
+               (("POST", "/lab/command", {"command": "close_valve"}), ("DELETE", "/faults", None), ("GET", "/audit_log", None))]
+              == [403, 403, 403])
+        check("demo cannot read operator investigations (404)",
+              requests.get(f"{A}/investigations/{leak['id']}", headers=dh, timeout=10).status_code == 404)
+        check("operators' queue excludes demo runs", dinv["id"] not in
+              {i["id"] for i in requests.get(f"{A}/investigations?limit=200", headers=op, timeout=10).json()})
 
     # 8 optional Gemini
     if args.provider == "gemini":

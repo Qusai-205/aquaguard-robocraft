@@ -32,7 +32,7 @@ EVAL_FILE = ROOT / "docs" / "evaluation_results.json"
 DATA_MIN, DATA_MAX = date(2018, 1, 12), date(2019, 12, 31)
 
 st.set_page_config(page_title="AquaGuard AI · Command Center", page_icon="💧", layout="wide",
-                   initial_sidebar_state="expanded")
+                   initial_sidebar_state="auto")
 st.markdown(CSS, unsafe_allow_html=True)
 
 PAGES = [("overview", "🏠 نظرة عامة · Overview"), ("investigate", "🔎 التحقيق الذكي · AI Investigation"),
@@ -49,30 +49,50 @@ def go_to(page: str, **state):
 
 # =========================================================================================== sidebar
 health, _ = api("GET", f"{AGENT}/health", timeout=4)
+DEMO_ON = bool(health and (health.get("public_demo") or {}).get("enabled"))
+# Visitors land straight in the command center with an anonymous demo session (lowest role, enforced by the
+# agent service). Operators and supervisors use the separate administrative login below.
+if not st.session_state.get("token") and DEMO_ON and not st.session_state.get("demo_refused"):
+    _d, _e = api("POST", f"{AGENT}/auth/demo", timeout=6)
+    if _d:
+        st.session_state.update(token=_d["token"], user=_d["username"], role="demo")
+    else:
+        st.session_state["demo_refused"] = _e
+
+
+def admin_login_form():
+    with st.form("login"):
+        u = st.text_input("اسم المستخدم")
+        pw = st.text_input("كلمة المرور", type="password")
+        if st.form_submit_button("دخول", type="primary", width="stretch"):
+            res, err = api("POST", f"{AGENT}/auth/login", json={"username": u, "password": pw})
+            if err:
+                st.error(err)
+            else:
+                st.session_state.update(token=res["token"], user=res["username"], role=res["role"])
+                st.rerun()
+    st.caption("للمشغّلين والمشرفين فقط. الحسابات محلية: `python scripts/manage_operators.py`")
+
+
 with st.sidebar:
     st.markdown(f"<h2 style='margin-bottom:0'>💧 AquaGuard AI</h2><div style='color:{C['muted']};font-size:0.85rem'>"
                 "مركز ذكاء المياه والطاقة · بإشراف بشري</div>", unsafe_allow_html=True)
     st.write("")
-    if st.session_state.get("token"):
+    if st.session_state.get("role") == "demo":
+        st.markdown(f"{pill('👁️ زائر · عرض عام', C['cyan'])}", unsafe_allow_html=True)
+        st.caption("بدون كلمة مرور. يمكنك تشغيل تحقيقات محدودة ورؤية الأدوات والأدلة والمدقق، لا الموافقة ولا التحكم.")
+        with st.expander("🔐 دخول الإدارة (مشغّل / مشرف)"):
+            admin_login_form()
+    elif st.session_state.get("token"):
         st.markdown(f"{pill('👤 ' + st.session_state['user'], C['cyan'])} {pill(st.session_state['role'], C['green'])}",
                     unsafe_allow_html=True)
-        if st.button("تسجيل خروج", width="stretch"):
-            for k in ("token", "user", "role"):
+        if st.button("تسجيل خروج" + (" (العودة للعرض العام)" if DEMO_ON else ""), width="stretch"):
+            for k in ("token", "user", "role", "inv", "last_receipt"):
                 st.session_state.pop(k, None)
             st.rerun()
     else:
-        with st.form("login"):
-            st.markdown("**🔐 دخول المشغّل**")
-            u = st.text_input("اسم المستخدم")
-            pw = st.text_input("كلمة المرور", type="password")
-            if st.form_submit_button("دخول", type="primary", width="stretch"):
-                res, err = api("POST", f"{AGENT}/auth/login", json={"username": u, "password": pw})
-                if err:
-                    st.error(err)
-                else:
-                    st.session_state.update(token=res["token"], user=res["username"], role=res["role"])
-                    st.rerun()
-        st.caption("الحسابات محلية: `python scripts/manage_operators.py` · كلمات مرور العرض في `data/demo_credentials.txt`")
+        st.markdown("**🔐 دخول الإدارة (مشغّل / مشرف)**")
+        admin_login_form()
     st.divider()
     if "page" not in st.session_state:
         st.session_state["page"] = "overview"
@@ -98,11 +118,18 @@ if not st.session_state.get("token"):
     for col, (t, d) in zip(c, card_txt):
         col.markdown(f'<div class="ag-kpi"><div class="val" style="font-size:1.05rem">{t}</div><div class="sub" style="font-size:0.85rem">{d}</div></div>',
                      unsafe_allow_html=True)
-    st.info("سجّل الدخول من الشريط الجانبي للبدء. بدون دخول لا يمكن بدء تحقيق ولا الموافقة على أي أمر.")
+    why = st.session_state.get("demo_refused")
+    st.info("العرض العام غير متاح الآن" + (f" ({why})" if why else "") + ". سجّل الدخول من الشريط الجانبي.")
     st.stop()
 
 ROLE = st.session_state.get("role", "viewer")
 IS_SUP, CAN_ACT = ROLE == "supervisor", ROLE in ("operator", "supervisor")
+IS_DEMO = ROLE == "demo"
+CAN_RUN = CAN_ACT or IS_DEMO          # demo sessions may start limited investigations (checked again by the server)
+if IS_DEMO:
+    st.markdown('<div class="ag-demo"><b>وضع العرض العام</b> · شغّل تحقيقاً حقيقياً بـ Gemini أو بالقواعد، وشاهد كل أداة '
+                'ورقم دليل وقرار المدقق المستقل. أوامر العمل التي يصيغها الوكيل هنا <b>مسودات تدريبية</b>: لا يستطيع أحد '
+                'الموافقة عليها أو إرسالها، لأن أي إجراء حقيقي يحتاج قرار إنسان مخوَّل بحسابه.</div>', unsafe_allow_html=True)
 
 
 # =========================================================================================== shared
@@ -398,7 +425,8 @@ def investigation_inputs(prefix: str, preset=None, blank=False):
     d = c1.date_input("تاريخ التحقيق", key=f"{prefix}_date", value=(p[2] if p and p[2] else date(2019, 1, 17)),
                       min_value=DATA_MIN, max_value=DATA_MAX, disabled=is_lab, help="بيانات BattLeDIM التاريخية: 2018-01-12 → 2019-12-31")
     t = c2.time_input("الساعة", key=f"{prefix}_time", value=(p[3] if p and p[3] else dtime(6, 0)), disabled=is_lab)
-    mode = st.radio("مزوّد الوكيل", ["gemini", "llm", "offline", "auto"], horizontal=True, key=f"{prefix}_mode",
+    mode = st.radio("مزوّد الوكيل", ["gemini", "offline", "auto"] if IS_DEMO else ["gemini", "llm", "offline", "auto"],
+                    horizontal=True, key=f"{prefix}_mode",
                     format_func={"gemini": "✨ Gemini (Free Tier)", "llm": "🤖 Claude", "offline": "⚙️ قواعد (بدون إنترنت)",
                                  "auto": "تلقائي"}.get,
                     help="تلقائي = Gemini إن وُجد مفتاحه، ثم Claude، ثم القواعد. المزوّد والنموذج الفعليان يظهران على كل تحقيق.")
@@ -421,7 +449,7 @@ def page_investigate():
         with tab_guided:
             preset = st.selectbox("حالة جاهزة (للتسهيل فقط)", list(PRESETS), key="preset")
             vals = investigation_inputs("g", preset)
-            if st.button("▶️ ابدأ التحقيق", type="primary", width="stretch", disabled=not CAN_ACT, key="g_go"):
+            if st.button("▶️ ابدأ التحقيق", type="primary", width="stretch", disabled=not CAN_RUN, key="g_go"):
                 if len(vals[0].strip()) < 3:
                     st.error("اكتب هدفاً من 3 أحرف على الأقل")
                 else:
@@ -434,7 +462,7 @@ def page_investigate():
                     st.session_state.pop(k, None)
                 st.rerun()
             vals_j = investigation_inputs("j", blank=True)
-            if st.button("⚖️ شغّل الوكيل على هذا التحدي", type="primary", width="stretch", disabled=not CAN_ACT, key="j_go"):
+            if st.button("⚖️ شغّل الوكيل على هذا التحدي", type="primary", width="stretch", disabled=not CAN_RUN, key="j_go"):
                 g = vals_j[0].strip()
                 if len(g) < 3:
                     st.error("الهدف فارغ أو قصير جداً.")
@@ -442,7 +470,15 @@ def page_investigate():
                     st.error("الهدف أطول من 500 حرف.")
                 else:
                     start_investigation(*vals_j)
-        if not CAN_ACT:
+        if IS_DEMO:
+            lim, _ = api("GET", f"{AGENT}/demo/limits")
+            if lim:
+                L, U = lim["limits"], lim.get("usage", {})
+                st.caption(f"حدود العرض العام (يفرضها الخادم): {U.get('session_total', 0)} من {L['per_session']} تحقيقات لهذه الجلسة · "
+                           f"{L['per_visitor_per_hour']} لكل زائر في الساعة · {L['max_running_all_visitors']} في الوقت نفسه لكل الزوار · "
+                           f"Gemini اليوم {U.get('day_gemini_runs', 0)} من {L['daily_gemini_runs']}. "
+                           "عند نفاد حصة Gemini يبقى مخطِّط القواعد متاحاً وموسوماً.")
+        elif not CAN_ACT:
             st.warning("دورك viewer: يمكنك المشاهدة فقط.")
         invs = latest_investigations(20)
         if invs:
@@ -642,11 +678,17 @@ def receipt(wo: dict):
 
 def page_decision():
     hero("مركز القرار · Decision Center", "لا يُرسل أي أمر فحص ولا يُغلق أي صمام قبل قرار إنسان مخوَّل. الوكيل يصيغ المسودة فقط.")
-    pend, err = api("GET", f"{AGENT}/work_orders", params={"status": "pending_approval"})
+    if IS_DEMO:
+        card("<b>لماذا يتوقف الوكيل هنا؟</b><br>الوكيل يجمع الأدلة والمدقق المستقل يراجعها، لكن إرسال فريق أو إغلاق صمام "
+             "له كلفة وأثر حقيقي، والأدلة من SCADA ونموذج توقع وليست فحصاً ميدانياً. لذلك القرار لإنسان مسؤول بحسابه، "
+             "ويُسجَّل باسمه ووقته ولا يمكن تكراره. في العرض العام تظهر مسودات تحقيقاتك هنا للاطلاع فقط: "
+             "الخادم يرفض الموافقة عليها أو إرسالها من أي حساب.")
+    pend, err = api("GET", f"{AGENT}/work_orders", params={"status": "demo_draft" if IS_DEMO else "pending_approval"})
     if err:
         st.error(err)
     if not pend:
-        st.success("لا توجد حوادث بانتظار القرار.")
+        st.success("لا توجد مسودات من تحقيقاتك بعد. شغّل تحقيقاً من صفحة التحقيق الذكي." if IS_DEMO
+                   else "لا توجد حوادث بانتظار القرار.")
     for wo in pend or []:
         b = wo["body"]
         with st.container(border=True):
@@ -670,6 +712,11 @@ def page_decision():
                          "<br><small>الوفر المتحقق غير متاح: يحتاج قراءات قبل الإصلاح وبعده.</small>")
                 else:
                     card("<b>⚡ الطاقة</b><br>لا يوجد تقدير طاقة لهذا الأمر.")
+            if IS_DEMO:
+                card("<b>الإجراءات المقترحة</b><br>" + "<br>".join("• " + esc(x) for x in b.get("actions", []))
+                     + "<br><br>🔒 <b>مسودة تدريبية:</b> زر الموافقة غير متاح هنا، والخادم يرفض أي قرار على هذه المسودة (403).")
+                st.button("✅ موافقة وإرسال (يتطلب حساب مشغّل)", key=f"ok{wo['id']}", disabled=True, width="stretch")
+                continue
             actions = st.text_area("الإجراءات الموصى بها (يمكن تعديلها، سطر لكل إجراء)", "\n".join(b.get("actions", [])), key=f"a{wo['id']}")
             x1, x2 = st.columns(2)
             pr = x1.selectbox("الأولوية", ["P1", "P2", "P3"], index=["P1", "P2", "P3"].index(wo["priority"]), key=f"p{wo['id']}")
@@ -712,7 +759,7 @@ def page_decision():
     st.divider()
     st.markdown("### سجل القرارات")
     allw, _ = api("GET", f"{AGENT}/work_orders")
-    for w in [x for x in allw or [] if x["status"] != "pending_approval"][:15]:
+    for w in [x for x in allw or [] if x["status"] not in ("pending_approval", "demo_draft")][:15]:
         with st.expander(f"{w['id']} · {w['zone']} · {w['status']} · {w.get('operator') or '-'} · {w.get('decided_at') or ''}"):
             receipt(w)
 

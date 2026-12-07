@@ -23,7 +23,10 @@ from pathlib import Path
 
 from . import config
 
-ROLES = {"viewer": 1, "operator": 2, "supervisor": 3}
+# 'demo' is the anonymous public-demo role: no account, signed short-lived token, lowest privilege.
+ROLES = {"demo": 0, "viewer": 1, "operator": 2, "supervisor": 3}
+ACCOUNT_ROLES = ("viewer", "operator", "supervisor")
+DEMO_PREFIX = "demo-"
 PBKDF2_ROUNDS = 240_000
 SESSION_SECONDS = 8 * 3600
 MAX_FAILED = 5
@@ -77,8 +80,10 @@ def verify_password(password: str, stored: str) -> bool:
 
 
 def add_operator(username: str, role: str, password: str) -> None:
-    if role not in ROLES:
-        raise ValueError(f"role must be one of {list(ROLES)}")
+    if role not in ACCOUNT_ROLES:
+        raise ValueError(f"role must be one of {list(ACCOUNT_ROLES)}")
+    if username.lower().startswith(DEMO_PREFIX):
+        raise ValueError(f"usernames starting with '{DEMO_PREFIX}' are reserved for anonymous demo sessions")
     if len(password) < 10:
         raise ValueError("password must be at least 10 characters")
     if not username.replace("_", "").replace("-", "").replace(".", "").isalnum() or not 2 <= len(username) <= 40:
@@ -114,9 +119,10 @@ def _unb64(s: str) -> bytes:
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
 
-def issue_token(username: str, role: str, now: float | None = None) -> str:
+def issue_token(username: str, role: str, now: float | None = None, ttl: int | None = None) -> str:
     now = now or time.time()
-    payload = {"sub": username, "role": role, "iat": int(now), "exp": int(now + SESSION_SECONDS), "jti": secrets.token_hex(8)}
+    payload = {"sub": username, "role": role, "iat": int(now), "exp": int(now + (ttl or SESSION_SECONDS)),
+               "jti": secrets.token_hex(8)}
     body = _b64(json.dumps(payload, separators=(",", ":")).encode())
     sig = _b64(hmac.new(_secret(), body.encode(), hashlib.sha256).digest())
     return f"{body}.{sig}"
@@ -133,6 +139,13 @@ def read_token(token: str) -> dict:
     payload = json.loads(_unb64(body))
     if payload.get("exp", 0) < time.time():
         raise AuthError(401, "session expired, log in again")
+    if payload.get("role") == "demo":
+        # anonymous demo session: no account behind it, so it can never carry more than the demo role
+        if not config.PUBLIC_DEMO:
+            raise AuthError(401, "the public demo is disabled on this server")
+        if not str(payload.get("sub", "")).startswith(DEMO_PREFIX):
+            raise AuthError(401, "invalid session token")
+        return payload
     op = load_operators().get(payload.get("sub"))
     if not op or not op.get("active", True):
         raise AuthError(401, "operator no longer active")
@@ -159,12 +172,20 @@ def login(username: str, password: str) -> dict:
             "expires_in": SESSION_SECONDS}
 
 
+def issue_demo_session() -> dict:
+    if not config.PUBLIC_DEMO:
+        raise AuthError(403, "the public demo is disabled on this server")
+    sub = DEMO_PREFIX + secrets.token_hex(6)
+    return {"token": issue_token(sub, "demo", ttl=config.DEMO_SESSION_SECONDS), "username": sub, "role": "demo",
+            "expires_in": config.DEMO_SESSION_SECONDS}
+
+
 def require(authorization: str | None, min_role: str) -> dict:
     """Validate an 'Authorization: Bearer <token>' header and check the role. Returns the session."""
     if not authorization or not authorization.lower().startswith("bearer "):
         raise AuthError(401, "login required")
     sess = read_token(authorization.split(" ", 1)[1].strip())
-    if ROLES.get(sess["role"], 0) < ROLES[min_role]:
+    if ROLES.get(sess["role"], -1) < ROLES[min_role]:
         raise AuthError(403, f"role '{sess['role']}' cannot do this (needs {min_role})")
     return sess
 

@@ -91,11 +91,49 @@ def dash(system, monkeypatch):
     return make
 
 
-def test_dashboard_starts_logged_out(dash):
+def test_dashboard_opens_directly_as_public_demo_visitor(dash):
     at = dash().run()
     assert not at.exception
-    assert any("دخول" in b.label for b in at.button)            # login form shown, nothing else
-    assert not at.session_state["page"] == "x"
+    assert at.session_state["role"] == "demo" and at.session_state["user"].startswith("demo-")
+    assert any("دخول الإدارة" in e.label for e in at.expander)     # separate, clearly labelled admin login
+    assert any("وضع العرض العام" in m.value for m in at.markdown)
+
+
+def test_dashboard_without_public_demo_shows_login(dash, monkeypatch):
+    monkeypatch.setattr(config, "PUBLIC_DEMO", False)
+    at = dash().run()
+    assert not at.exception
+    assert not at.session_state["token"] if "token" in at.session_state else True
+    assert any("دخول" in b.label for b in at.button)
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_every_page_renders_for_demo_visitor(dash, page):
+    at = dash(page=page).run()
+    assert not at.exception, [e.value for e in at.exception]
+
+
+def test_demo_visitor_runs_investigation_but_cannot_decide(dash, system):
+    at = dash(page="investigate").run()
+    assert list(at.radio(key="g_mode").options) == ["✨ Gemini (Free Tier)", "⚙️ قواعد (بدون إنترنت)", "تلقائي"]
+    at.selectbox(key="preset").set_value(list(at.selectbox(key="preset").options)[0])
+    at.radio(key="g_mode").set_value("offline")
+    go = next(b for b in at.button if "ابدأ التحقيق" in b.label)
+    assert not go.disabled
+    go.click()
+    at.run()
+    assert not at.exception and not at.error, [e.value for e in at.error]
+    inv_id = at.session_state["inv"]
+    assert inv_id.startswith("DEMO-")
+    tok = {"Authorization": "Bearer " + at.session_state["token"]}
+    t0 = time.time()
+    while system["agent"].get(f"/investigations/{inv_id}", headers=tok).json()["status"] == "running" and time.time() - t0 < 120:
+        time.sleep(0.3)
+    at.session_state["page"] = "decision"
+    at.run()
+    assert not at.exception
+    act = [b for b in at.button if "موافقة" in b.label or "رفض" in b.label]
+    assert act and all(b.disabled for b in act)
 
 
 @pytest.mark.parametrize("page", PAGES)
