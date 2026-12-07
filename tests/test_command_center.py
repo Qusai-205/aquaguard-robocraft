@@ -136,3 +136,22 @@ def test_operator_cannot_isolate_valve_from_ui(dash, system):
     assert not at.exception
     sup_only = [b for b in at.button if any(k in b.label for k in ("فتح الصمام", "معايرة الآن", "حقن"))]
     assert sup_only and all(b.disabled for b in sup_only)
+
+
+def test_provider_selector_offers_all_four(dash):
+    at = dash("op", "investigate").run()
+    assert not at.exception
+    radio = at.radio(key="g_mode")
+    assert list(radio.options) == ["✨ Gemini (Free Tier)", "🤖 Claude", "⚙️ قواعد (بدون إنترنت)", "تلقائي"]
+
+
+def test_health_page_shows_gemini_status_without_claiming_connection(dash, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    from aquaguard import gemini_agent
+    gemini_agent.LAST_CHECK.clear()
+    at = dash("sup", "health").run()
+    assert not at.exception
+    html = " ".join(m.value for m in at.markdown)
+    assert "Gemini API (Free Tier)" in html and "لا يوجد مفتاح" in html
+    assert "متصل ✅" not in html
