@@ -54,20 +54,14 @@ def go_to(page: str, **state):
 health, _ = api("GET", f"{AGENT}/health", timeout=4)
 DEMO_ON = bool(health and (health.get("public_demo") or {}).get("enabled"))
 OPEN_ADMIN = bool(health and (health.get("public_demo") or {}).get("open_admin"))
-# Open access (team decision, AQUAGUARD_OPEN_ADMIN=1): everyone who opens the site gets the full session
-# automatically - no login, no visitor/admin split. Every action is still checked and audited by the agent
-# service. With open access off, visitors get the restricted demo session and admins use the login.
+# Visitors land as the restricted demo role. Open access (AQUAGUARD_OPEN_ADMIN=1, local opt-in, default 0): the
+# login form accepts any name/password and opens an audited supervisor session (guest-admin-*). Off: the login
+# form checks real operator accounts.
 if st.session_state.get("token"):
     api("GET", f"{AGENT}/auth/me", timeout=4)       # an expired session is dropped by api() on 401 ...
     if not st.session_state.get("token"):           # ... and a fresh one is opened silently below
         for _k in ("user", "role"):
             st.session_state.pop(_k, None)
-if not st.session_state.get("token") and OPEN_ADMIN and not st.session_state.get("open_refused"):
-    _d, _e = api("POST", f"{AGENT}/auth/open_admin", timeout=6)
-    if _d:
-        st.session_state.update(token=_d["token"], user=_d["username"], role=_d["role"])
-    else:
-        st.session_state["open_refused"] = _e
 if not st.session_state.get("token") and DEMO_ON and not st.session_state.get("demo_refused"):
     _d, _e = api("POST", f"{AGENT}/auth/demo", timeout=6)
     if _d:
@@ -77,44 +71,34 @@ if not st.session_state.get("token") and DEMO_ON and not st.session_state.get("d
 OPEN_SESSION = str(st.session_state.get("user", "")).startswith("guest-admin-")
 
 
-def open_admin_button():
-    """Password-free admin (team decision): one click gives a supervisor session, audited under guest-admin-*."""
-    if st.button("🔓 دخول الإدارة (بدون كلمة مرور)", type="primary", width="stretch", key="open_admin"):
-        res, err = api("POST", f"{AGENT}/auth/open_admin")
-        if err:
-            st.error(err)
-        else:
-            st.session_state.update(token=res["token"], user=res["username"], role=res["role"])
-            st.rerun()
-    st.caption("صلاحية مشرف كاملة: موافقة، وإرسال، وصمام المختبر، وأعطال. كل قرار يُسجَّل باسم الجلسة في سجل التدقيق.")
-
-
 def admin_login_form():
     with st.form("login"):
         u = st.text_input("اسم المستخدم")
         pw = st.text_input("كلمة المرور", type="password")
-        if st.form_submit_button("دخول", type="primary", width="stretch"):
-            res, err = api("POST", f"{AGENT}/auth/login", json={"username": u, "password": pw})
+        if st.form_submit_button("دخول تجريبي" if OPEN_ADMIN else "دخول", type="primary", width="stretch"):
+            if OPEN_ADMIN:     # open access (local opt-in): any name/password opens the audited supervisor session
+                res, err = api("POST", f"{AGENT}/auth/open_admin")
+            else:
+                res, err = api("POST", f"{AGENT}/auth/login", json={"username": u, "password": pw})
             if err:
                 st.error(err)
             else:
                 st.session_state.update(token=res["token"], user=res["username"], role=res["role"])
                 st.rerun()
-    st.caption("للمشغّلين والمشرفين فقط. الحسابات محلية: `python scripts/manage_operators.py`")
+    st.caption("تسجيل تجريبي: اكتب أي اسم وأي كلمة مرور، وتحصل على كل الصلاحيات (موافقة، إرسال، مختبر). "
+               "كل قرار يُسجَّل في سجل التدقيق." if OPEN_ADMIN else
+               "للمشغّلين والمشرفين فقط. الحسابات محلية: `python scripts/manage_operators.py`")
 
 
 with st.sidebar:
     st.markdown(f"<div class='ag-brand'><span>💧</span><div><b>AquaGuard AI</b><small>كشف فاقد المياه والطاقة بالذكاء "
                 "الاصطناعي</small></div></div>", unsafe_allow_html=True)
-    if OPEN_SESSION:
-        pass                                   # open access: nothing to log into, everything is available
-    elif st.session_state.get("role") == "demo":
+    if st.session_state.get("role") == "demo":
         st.markdown(f"{pill('👁️ زائر · عرض عام', C['cyan'])}", unsafe_allow_html=True)
         st.caption("بدون كلمة مرور. يمكنك تشغيل تحقيقات محدودة ورؤية الأدوات والأدلة والمدقق، لا الموافقة ولا التحكم.")
         if OPEN_ADMIN:
-            open_admin_button()
-            with st.expander("🔐 دخول بحساب (اسم وكلمة مرور)"):
-                admin_login_form()
+            st.markdown("**🧪 تسجيل تجريبي**")
+            admin_login_form()
         else:
             with st.expander("🔐 دخول الإدارة (مشغّل / مشرف)"):
                 admin_login_form()
@@ -126,12 +110,9 @@ with st.sidebar:
                 st.session_state.pop(k, None)
             st.rerun()
     else:
-        if OPEN_ADMIN:
-            open_admin_button()
         st.markdown("**🔐 دخول الإدارة (مشغّل / مشرف)**")
         admin_login_form()
-    if not OPEN_SESSION:
-        st.divider()
+    st.divider()
     if "page" not in st.session_state:
         st.session_state["page"] = "overview"
     st.radio("التنقل", PAGE_KEYS, key="page", format_func=dict(PAGES).get, label_visibility="collapsed")
