@@ -33,10 +33,11 @@ VERDICT = {
 TOOL_AR = {"list_zones": "استعراض المناطق", "list_alerts": "تنبيهات المراقبة", "read_telemetry": "قراءة القياسات",
            "check_sensor_quality": "فحص جودة الحساسات", "get_forecast": "توقع الطلب", "compare_flow_balance": "ميزان التدفق",
            "check_pressure_trend": "اتجاه الضغط", "estimate_energy_loss": "وحدة الطاقة", "rank_zones": "ترتيب المناطق",
+           "suggest_pump_schedule": "اقتراح جدول ضخ (اقتراح فقط)",
            "submit_findings": "إرسال للمدقق", "send_alert": "تنبيه المشغّل", "draft_work_order": "مسودة أمر فحص",
            "audit_evidence": "المدقق المستقل", "operator": "قرار المشغّل", "log_outcome": "نتيجة الفحص"}
 
-STAGE_OF_TOOL = {"list_zones": "plan", "rank_zones": "plan", "list_alerts": "tools", "read_telemetry": "tools",
+STAGE_OF_TOOL = {"list_zones": "plan", "rank_zones": "plan", "suggest_pump_schedule": "evidence", "list_alerts": "tools", "read_telemetry": "tools",
                  "check_sensor_quality": "tools", "get_forecast": "tools", "compare_flow_balance": "tools",
                  "check_pressure_trend": "tools", "estimate_energy_loss": "evidence", "submit_findings": "audit",
                  "send_alert": "audit", "draft_work_order": "approval"}
@@ -75,16 +76,98 @@ h1, h2, h3 {{ letter-spacing: -0.2px; }}
 .ag-src {{ font-size: 0.72rem; color: {C['muted']}; border: 1px dashed {C['line']}; border-radius: 6px; padding: 1px 7px; margin-right: 6px; }}
 .stButton > button {{ border-radius: 10px; }}
 div[data-testid="stExpander"] {{ border-radius: 12px; border-color: {C['line']}; background: #0f1d31; }}
+/* no developer chrome for visitors (the toolbar itself stays: it holds the sidebar button on mobile): actions, deploy button, main menu, footer, top decoration */
+[data-testid="stToolbarActions"], [data-testid="stAppDeployButton"], [data-testid="stMainMenu"], #MainMenu, footer,
+[data-testid="stDecoration"], [data-testid="stStatusWidget"] {{ display: none !important; }}
+/* RTL: sidebar, widget labels, radios/checkboxes, inputs and alerts read right-to-left */
+[data-testid="stSidebar"] *, [data-testid="stWidgetLabel"], [data-testid="stAlert"], .stRadio, .stCheckbox,
+[data-testid="stExpander"] summary, [data-testid="stTabs"] [role="tablist"] {{ direction: rtl; text-align: right; }}
+.stTextInput input, .stTextArea textarea, [data-baseweb="select"] {{ direction: rtl; text-align: right; }}
+.stDateInput input, .stTimeInput input, input[type="password"] {{ direction: ltr; text-align: right; }}
+[data-testid="stSidebarCollapseButton"], [data-testid="stExpandSidebarButton"] {{ direction: ltr; }}
+/* RTL: a collapsed sidebar is shifted the wrong way and stays as a squeezed strip - hide it outright */
+[data-testid="stSidebar"][data-collapsed="true"] {{ display: none !important; }}
+/* ---- look & feel: brand block, sidebar menu, start cards, softer buttons */
+.ag-brand {{ display:flex; gap:10px; align-items:center; padding: 4px 2px 12px; border-bottom: 1px solid {C['line']}; margin-bottom: 10px; }}
+.ag-brand span {{ font-size: 2rem; }} .ag-brand b {{ font-size: 1.15rem; color: {C['text']}; display:block; }}
+.ag-brand small {{ color: {C['muted']}; font-size: 0.78rem; }}
+[data-testid="stSidebar"] .stRadio [role="radiogroup"] {{ gap: 4px; }}
+[data-testid="stSidebar"] .stRadio label {{ width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid transparent;
+  transition: background .15s, border-color .15s; cursor: pointer; font-size: 0.98rem; }}
+[data-testid="stSidebar"] .stRadio label:hover {{ background: #13263d; border-color: {C['line']}; }}
+[data-testid="stSidebar"] .stRadio label:has(input:checked) {{ background: linear-gradient(90deg, rgba(68,212,241,0.16), rgba(68,212,241,0.05));
+  border-color: {C['cyan']}; font-weight: 700; }}
+[data-testid="stSidebar"] .stRadio label[data-baseweb="radio"] > div:first-child {{ display: none !important; }}
+.ag-start {{ background: {C['card']}; border: 1px solid {C['line']}; border-radius: 16px; padding: 16px 18px 12px; min-height: 128px;
+  transition: transform .15s, border-color .15s; margin-bottom: 8px; }}
+.ag-start:hover {{ transform: translateY(-2px); border-color: {C['cyan']}; }}
+.ag-start .n {{ width: 30px; height: 30px; line-height: 30px; text-align: center; border-radius: 50%; background: {C['cyan']};
+  color: {C['bg']}; font-weight: 800; margin-bottom: 8px; }}
+.ag-start .t {{ font-size: 1.1rem; font-weight: 700; color: {C['text']}; }}
+.ag-start .d {{ color: {C['muted']}; font-size: 0.88rem; margin-top: 4px; }}
+.stButton > button {{ border-radius: 12px; padding: 0.5rem 1rem; font-weight: 600; transition: transform .1s; }}
+.stButton > button:hover {{ transform: translateY(-1px); }}
+.ag-card, .ag-kpi {{ transition: border-color .15s; }} .ag-card:hover, .ag-kpi:hover {{ border-color: #2b4a6b; }}
+.ag-demo {{ background: linear-gradient(90deg, rgba(68,212,241,0.14), rgba(167,139,250,0.10)); border: 1px solid {C['cyan']};
+           border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; font-size: 0.9rem; }}
+.ag-demo b {{ color: {C['cyan']}; }}
+/* small screens: tighter spacing, smaller type, stacked stage chips, no fixed card heights */
+@media (max-width: 768px) {{
+  .block-container {{ padding: 0.8rem 0.7rem 2rem; }}
+  .ag-hero {{ padding: 12px 14px; }} .ag-hero h1 {{ font-size: 1.2rem; }} .ag-hero p {{ font-size: 0.85rem; }}
+  .ag-kpi {{ min-height: 0; padding: 10px 12px; }} .ag-kpi .val {{ font-size: 1.25rem; }}
+  .ag-stage {{ min-width: 46%; font-size: 0.72rem; }}
+  .ag-step {{ padding: 8px 10px; }}
+  [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; gap: 0.5rem; }}
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {{ min-width: 100% !important; flex: 1 1 100% !important; }}
+}}
 </style>
 """
 
 
 # ------------------------------------------------------------------ API
+LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+
+
+def _clean(ip) -> str | None:
+    return ip if isinstance(ip, str) and ip and len(ip) <= 64 and all(ch.isalnum() or ch in ".:_-" for ch in ip) else None
+
+
+def resolve_visitor(ip, forwarded_for) -> str | None:
+    """Visitor id for the public-demo limits.
+    - browser on this machine (loopback, no proxy in front)  -> 'local' (the presenter; exempt from the per-visitor
+      hourly limit, still bound by the session and daily caps)
+    - behind a local tunnel / reverse proxy (loopback + X-Forwarded-For) -> the LAST forwarded address, i.e. the one the
+      nearest proxy saw; earlier entries can be forged by the client and are ignored
+    - directly exposed -> the socket address; X-Forwarded-For from the internet is ignored"""
+    ip = _clean(ip)
+    if ip in LOOPBACK:
+        last = (forwarded_for or "").split(",")[-1].strip() if isinstance(forwarded_for, str) else ""
+        last = _clean(last)
+        if last and last not in LOOPBACK:
+            return last
+        return None if forwarded_for else "local"   # a proxy that forwards only loopback: no reliable id
+    return ip
+
+
+def visitor_id() -> str | None:
+    try:
+        ip = st.context.ip_address
+        fwd = st.context.headers.get("X-Forwarded-For")
+    except Exception:  # noqa: BLE001 - older Streamlit / no script context
+        return None
+    return resolve_visitor(ip, fwd)
+
+
 def api(method: str, url: str, **kw):
     """Call a service. Calls to the agent carry the operator's session token. Returns (data, error)."""
     try:
-        if url.startswith(AGENT) and st.session_state.get("token"):
-            kw.setdefault("headers", {})["Authorization"] = f"Bearer {st.session_state['token']}"
+        if url.startswith(AGENT):
+            if st.session_state.get("token"):
+                kw.setdefault("headers", {})["Authorization"] = f"Bearer {st.session_state['token']}"
+            vis = visitor_id()
+            if vis:   # per-visitor public-demo limits (the agent trusts this header only from this machine)
+                kw.setdefault("headers", {})["X-AquaGuard-Visitor"] = vis
         r = requests.request(method, url, timeout=kw.pop("timeout", 20), **kw)
         if r.status_code == 401 and url.startswith(AGENT) and st.session_state.get("token"):
             st.session_state.pop("token", None)
@@ -118,6 +201,8 @@ def planner_pill(p: str | None) -> str:
     p = p or ""
     if p.startswith("claude:"):
         return pill(f"🤖 Claude · {p.split(':', 1)[1]}", C["violet"])
+    if p.startswith("gemini:"):
+        return pill(f"✨ Gemini · {p.split(':', 1)[1]}", C["cyan"])
     return {"rules": pill("⚙️ مخطِّط قواعد (احتياطي)", C["muted"]), "auditor": pill("🛡️ المدقق", C["amber"]),
             "operator": pill("👤 المشغّل", C["green"]), "system": pill("⚠️ النظام", C["red"])}.get(p, "")
 

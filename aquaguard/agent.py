@@ -33,6 +33,9 @@ How to reason
   associated energy with estimate_energy_loss using the low/high unexplained volume, then submit.
 - Zone B has no flow meter: you can only check pressure there; never claim a measured volume for B.
 - When the goal asks which zone to inspect first, use rank_zones, then investigate the top zone.
+- When the goal asks about pumping or the pump schedule, call suggest_pump_schedule (zone C is the only pumped zone).
+  Present it as a suggestion for the operator, never as an action taken; the cost difference is in relative units under
+  a declared synthetic tariff and is not a realized saving. Before recommending to pump more, check the zone for losses.
 
 Rules
 - Every claim in submit_findings must cite the evidence ids (E1, E2, ...) returned by the tools.
@@ -61,6 +64,10 @@ def parse_zone(goal: str) -> str | None:
         return "LAB"
     m = re.search(r"(?:ZONE|AREA|المنطقة|منطقة)\s*([ABC])\b", g) or re.search(r"\b([ABC])\b", g)
     return m.group(1) if m else None
+
+
+def wants_pump_schedule(goal: str) -> bool:
+    return bool(re.search(r"(ضخ|مضخ|جدول التشغيل|pump|pumping)", goal, re.IGNORECASE))
 
 
 def wants_ranking(goal: str) -> bool:
@@ -152,6 +159,18 @@ class RulePlanner:
 
     def run(self) -> str:
         zone = self.tb.default_zone or parse_zone(self.goal)
+        if self.tb.as_of is not None and wants_pump_schedule(self.goal):
+            pz = zone if zone in ("A", "B", "C") else "C"
+            ps = self.call("suggest_pump_schedule", "الهدف يسأل عن الضخ؛ أقترح جدولاً مقيّداً بمستوى الخزان والطلب المتوقع "
+                                                    "(اقتراح فقط، لا يُرسل للمضخة)", zone=pz, hours=24)
+            if ps.get("available"):
+                d = ps["difference_vs_current_control"]
+                store.add_step(self.inv_id, "note", planner="rules",
+                               reason=f"اقتراح ضخ للمنطقة {pz}: أدنى مستوى متوقع عند الطلب العالي "
+                                      f"{ps['constraints']['min_level_p90_demand_m']} م (الحد {ps['constraints']['level_min_m']} م)، "
+                                      f"الفرق عن التحكم الحالي {d['relative_cost_units']} وحدة سعر نسبية. "
+                                      "قبل أي توصية بالضخ أتحقق من عدم وجود فاقد في المنطقة.")
+            zone = zone or pz
         if zone is None or wants_ranking(self.goal):
             r = self.call("rank_zones", "الهدف لا يحدد منطقة واحدة أو يطلب الأولوية، فأقارن المناطق أولاً")
             if "ranking" in r:
@@ -258,26 +277,38 @@ class RulePlanner:
 
 
 # =============================================================================== entry point
+PROVIDER_NAME = {"llm": "Claude", "gemini": "Gemini", "offline": "Offline rules"}
+
+
 def run_investigation(inv_id: str, goal: str, as_of: datetime | None, zone: str | None, mode: str,
                       allow_fallback: bool = True) -> None:
-    """mode 'llm': Claude plans. If the API fails and allow_fallback is True, the offline rule planner finishes the
+    """mode 'gemini': Gemini plans; mode 'llm': Claude plans. If the API fails and allow_fallback is True, the offline rule planner finishes the
     investigation; the run is then labelled 'offline (fallback)', the reason is stored, and every step keeps the
     name of the planner that produced it, so rule-based decisions are never shown as Claude's."""
     tb = Toolbox(inv_id, as_of, zone or parse_zone(goal))
+    provider = PROVIDER_NAME.get(mode, mode)
     try:
-        if mode == "llm":
+        if mode in ("llm", "gemini"):
             try:
-                final = LLMInvestigator(inv_id, tb, goal).run()
-            except Exception as exc:  # API down, no credit, no internet
-                why = f"{exc.__class__.__name__}: {str(exc)[:200]}"
+                if mode == "gemini":
+                    from .gemini_agent import GeminiInvestigator
+                    final = GeminiInvestigator(inv_id, tb, goal).run()
+                else:
+                    final = LLMInvestigator(inv_id, tb, goal).run()
+            except Exception as exc:  # API down, no credit, no internet, quota, invalid key
+                if mode == "gemini":
+                    from .gemini_agent import classify, redact
+                    why = redact(str(classify(exc)))[:300]
+                else:
+                    why = f"{exc.__class__.__name__}: {str(exc)[:200]}"
                 if not allow_fallback:
                     store.add_step(inv_id, "error", planner="system",
-                                   reason=f"Claude unavailable ({why}); fallback disabled for this run, investigation stopped")
+                                   reason=f"{provider} unavailable ({why}); fallback disabled for this run, investigation stopped")
                     store.update_investigation(inv_id, status="failed", finished_at=store.now(), fallback_reason=why)
                     return
                 store.add_step(inv_id, "error", planner="system",
-                               reason=f"Claude unavailable ({why}); the offline RULE planner takes over. "
-                                      "Steps below are NOT Claude decisions.")
+                               reason=f"{provider} unavailable ({why}); the offline RULE planner takes over. "
+                                      f"Steps below are NOT {provider} decisions.")
                 store.update_investigation(inv_id, mode="offline (fallback)", fallback_reason=why)
                 tb.audits, tb.alert_sent = [], False
                 final = RulePlanner(inv_id, tb, goal).run()

@@ -22,7 +22,7 @@ CSS = """
 @page { size: A4; margin: 12mm 13mm; }
 body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; direction: rtl; font-size: 9.6pt; line-height: 1.38; color: #1b2733; }
 h1 { font-size: 15pt; color: #0b4f6c; border-bottom: 2px solid #0b4f6c; padding-bottom: 3px; margin: 0 0 6px; }
-h2 { font-size: 11.5pt; color: #fff; background: #0b4f6c; padding: 3px 8px; border-radius: 4px; margin: 9px 0 5px; }
+h2 { font-size: 11.5pt; color: #fff; background: #0b4f6c; padding: 3px 8px; border-radius: 4px; margin: 9px 0 5px; break-after: avoid; page-break-after: avoid; }
 p { margin: 3px 0; }
 table { border-collapse: collapse; width: 100%; margin: 4px 0; font-size: 8.8pt; }
 th, td { border: 1px solid #b9c7d3; padding: 2.5px 5px; vertical-align: top; text-align: right; }

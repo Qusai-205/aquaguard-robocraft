@@ -63,11 +63,27 @@ class InProcessToolbox(tools.Toolbox):
         return r.json()
 
 
-def investigate(zone: str, as_of: datetime) -> str:
+TIMINGS: list[float] = []
+AUDITABLE: list[bool] = []
+
+
+def investigate(zone: str, as_of: datetime, goal: str | None = None) -> str:
     inv = store.create_investigation(f"eval {zone}", zone, str(as_of), "offline", None)
     tb = InProcessToolbox(inv, as_of, zone)
-    agent.RulePlanner(inv, tb, f"حقق في تنبيهات المنطقة {zone}").run()
-    return tb.audits[-1]["verdict"] if tb.audits else "none"
+    t = time.perf_counter()
+    agent.RulePlanner(inv, tb, goal or f"حقق في تنبيهات المنطقة {zone}").run()
+    TIMINGS.append(time.perf_counter() - t)
+    # auditable = an independent audit ran and every claim of the final submission cites stored, successful evidence
+    last = tb.audits[-1] if tb.audits else None
+    AUDITABLE.append(bool(last) and all(c.get("accepted") for c in last.get("claims", [])) and bool(last.get("claims")))
+    return last["verdict"] if last else "none"
+
+
+def pct(xs: list[float], q: float) -> float | None:
+    if not xs:
+        return None
+    xs = sorted(xs)
+    return round(xs[min(len(xs) - 1, int(q * (len(xs) - 1) + 0.5))], 2)
 
 
 def wilson(k: int, n: int) -> list[float] | None:
@@ -135,6 +151,22 @@ def main() -> None:
         print(t.date(), scan[-2]["verdict"], scan[-1]["verdict"], flush=True)
         t += timedelta(days=2)
 
+    # ---------------------------------------------------------------- zone ranking (Phase One indicator)
+    ranking = []
+    for ev in leaks:
+        at = datetime.fromisoformat(ev["start"]) + timedelta(hours=24)
+        tb = InProcessToolbox("RANK", at)
+        order = [r["zone"] for r in tb.t_rank_zones()["ranking"]]
+        balance = "C" if ev["zone"] == "C" else "A"      # B's inflow is measured inside A's balance
+        ranking.append({"link": ev["link"], "true_zone": ev["zone"], "at": str(at), "order": order,
+                        "rank_true_zone": order.index(ev["zone"]) + 1, "rank_balance_zone": order.index(balance) + 1})
+
+    # ---------------------------------------------------------------- the four reference cases (Phase One indicator)
+    four = [("leak", "A", datetime(2019, 1, 17, 6), "leak_suspected"),
+            ("explained by demand", "A", datetime(2019, 1, 10, 12), "explained_by_demand"),
+            ("no flow meter", "B", datetime(2019, 7, 12, 12), "undetermined")]
+    four_cases = [{"case": c, "zone": z, "as_of": str(t), "expected": e, "verdict": investigate(z, t)} for c, z, t, e in four]
+
     stable = [s for s in scan if s["window"] == "stable"]
     growing = [s for s in scan if s["window"] == "growing"]
     leak_calls = [s for s in scan if s["verdict"] == "leak_suspected"]
@@ -163,6 +195,26 @@ def main() -> None:
                  "leak_verdicts_total": len(leak_calls),
                  "share_of_leak_verdicts_during_growing_leak": prop(sum(s["window"] == "growing" for s in leak_calls),
                                                                     len(leak_calls))},
+        "phase_one_indicators": {
+            "investigation_time_s": {"median": pct(TIMINGS, 0.5), "p90": pct(TIMINGS, 0.9), "n": len(TIMINGS),
+                                     "note": "machine time of the offline rule planner for alert -> audited verdict; "
+                                             "Gemini runs take about 50-140 s (docs/gemini_trials_run*.md). No manual "
+                                             "baseline was timed."},
+            "false_alerts_per_week": {
+                "value": round(sum(s["verdict"] == "leak_suspected" for s in stable) / (364 / 7), 3),
+                "basis": "false leak verdicts on stable windows / 52 weeks of 2019, zones A and C, one check every 2 days "
+                         "(a continuous monitor checks more often, so this is a lower bound)"},
+            "zone_ranking": {
+                "true_zone_ranked_first": prop(sum(r["rank_true_zone"] == 1 for r in ranking), len(ranking)),
+                "balance_zone_ranked_first": prop(sum(r["rank_balance_zone"] == 1 for r in ranking), len(ranking)),
+                "mean_rank_true_zone": round(sum(r["rank_true_zone"] for r in ranking) / len(ranking), 2),
+                "basis": "rank_zones 24 h after each 2019 leak start; B has no flow meter, so its leaks can only be sized "
+                         "through A's balance (balance zone)"},
+            "four_cases_agree": prop(sum(c["verdict"] == c["expected"] for c in four_cases), len(four_cases)),
+            "auditable_decisions": prop(sum(AUDITABLE), len(AUDITABLE)),
+            "auditable_basis": "share of evaluation investigations whose final submission passed through the independent "
+                               "auditor with every claim citing stored, successful evidence (operator decisions are "
+                               "checked separately by scripts/smoke_e2e.py)"},
         "leakage_controls": ["forecast trained on 2018 only", "ground truth read only by this script",
                              "tools refuse data after the investigation time"],
         "known_limitations": ["auditor / rule thresholds were tuned while inspecting 2019 windows: not a fully held-out test",
@@ -171,7 +223,7 @@ def main() -> None:
                               "counted as false alerts; they are reported separately"],
         "runtime_minutes": round((time.time() - t0) / 60, 1),
     }
-    out = {"summary": summary, "leaks": rows, "scan": scan, "run_at": datetime.now().isoformat(timespec="seconds")}
+    out = {"summary": summary, "leaks": rows, "scan": scan, "ranking": ranking, "four_cases": four_cases, "run_at": datetime.now().isoformat(timespec="seconds")}
     (config.ROOT / "docs").mkdir(exist_ok=True)
     (config.ROOT / "docs" / "evaluation_results.json").write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(summary, indent=2, ensure_ascii=False))

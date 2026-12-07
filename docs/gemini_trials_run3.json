@@ -1,0 +1,343 @@
+{
+  "run_at": "2026-12-07T15:24:28",
+  "provider": "Gemini",
+  "models": [
+    "gemini-3.5-flash-lite"
+  ],
+  "sdk": "google-genai 3.7.0",
+  "connection_check": {
+    "verified": true,
+    "checked_at": "2026-12-07 15:21:41",
+    "model": "gemini-3.5-flash-lite",
+    "skipped_models": [],
+    "visible_gemini_models": [
+      "gemini-2.5-flash",
+      "gemini-2.5-flash-image",
+      "gemini-2.5-flash-lite",
+      "gemini-2.5-pro",
+      "gemini-3-pro-image",
+      "gemini-3.1-flash-image",
+      "gemini-3.1-flash-lite",
+      "gemini-3.1-flash-lite-image",
+      "gemini-3.5-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-3.6-flash",
+      "gemini-3.7-flash",
+      "gemini-3.8-flash",
+      "gemini-4-argon",
+      "gemini-4-carbon",
+      "gemini-4-hydrogen",
+      "gemini-4-neon",
+      "gemini-nano-banana-2.1",
+      "gemini-omni-flash-preview"
+    ],
+    "tokens": {
+      "in": 34,
+      "out": 1
+    }
+  },
+  "fallback": "disabled",
+  "results": [
+    {
+      "case": "injected stuck sensor",
+      "goal": "حقق في تنبيهات المنطقة A وحدد إن كانت تستحق إرسال فريق صيانة",
+      "zone": "A",
+      "as_of": "2019-01-17 06:00",
+      "repeat": 1,
+      "status": "awaiting_approval",
+      "mode": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "verdict": "sensor_fault",
+      "confidence": 0.8,
+      "auditor_decisions": [
+        "downgrade_to_undetermined",
+        "approve"
+      ],
+      "work_order": true,
+      "tokens_in": 55319,
+      "tokens_out": 1500,
+      "seconds": 103.5,
+      "planners": [
+        "auditor",
+        "gemini:gemini-3.5-flash-lite",
+        "system"
+      ],
+      "tool_calls": [
+        {
+          "tool": "list_alerts",
+          "reason": "Fhecking monitoring alerts for zone A to understand the nature of the alert.",
+          "input": {
+            "zone": "A"
+          },
+          "evidence_id": "E1",
+          "error": null
+        },
+        {
+          "tool": "check_sensor_quality",
+          "reason": "Checking sensor quality in zone A before trusting any telemetry readings.",
+          "input": {
+            "end": "2019-01-17 06:00:00",
+            "hours": 48,
+            "zone": "A"
+          },
+          "evidence_id": "E2",
+          "error": null
+        },
+        {
+          "tool": "compare_flow_balance",
+          "reason": "Comparing measured inflow against expected demand for zone A.",
+          "input": {
+            "zone": "A",
+            "hours": 48,
+            "end": "2019-01-17 06:00:00"
+          },
+          "evidence_id": "E3",
+          "error": null
+        },
+        {
+          "tool": "check_pressure_trend",
+          "reason": "Checking pressure trends in zone A to find local drops supporting a leak.",
+          "input": {
+            "exclude_sensors": [
+              "p227"
+            ],
+            "zone": "A",
+            "hours": 48,
+            "end": "2019-01-17 06:00:00"
+          },
+          "evidence_id": "E4",
+          "error": null
+        },
+        {
+          "tool": "estimate_energy_loss",
+          "reason": "Estimating the energy loss and CO2 associated with the unexplained volume in zone A.",
+          "input": {
+            "volume_units": "m3",
+            "zone": "A",
+            "volume_high": 1633.11,
+            "volume_low": 1049.32
+          },
+          "evidence_id": "E5",
+          "error": null
+        },
+        {
+          "tool": "submit_findings",
+          "reason": "Submitting findings for zone A indicating suspected leak based on persistent flow excess, night flow rise, and pressure drops.",
+          "input": {
+            "missing_evidence": "لا توجد أدلة ناقصة؛ جميع المؤشرات متسقة.",
+            "excluded_explanations": [
+              "تم استبعاد زيادة الاستهلاك الطبيعي نظراً لأن التدفق تجاوز نطاق p90 بنسبة 71% من الفترات ووجود هبوط ملحوظ في الضغوط، بالإضافة إلى أن حساسية التدفق p227 رغم أنها تظهر كسبيكة في فترات قصيرة، فإن التدفق الكلي للزون مدعوم بحجم كبير وهبوط ضغط واسع النطاق."
+            ],
+            "verdict": "leak_suspected",
+            "zone": "A",
+            "confidence": 0.95,
+            "claims": [
+              {
+                "evidence": [
+                  "E1",
+                  "E3"
+                ],
+                "text": "سُجل ارتفاع مستمر في التدفق الداخلي لعدة ساعات متجاوزاً عتبة p90 مع حجم غير مفسر يتراوح بين 1049.32 و1633.11 متر مكعب."
+              },
+              {
+                "evidence": [
+                  "E3"
+                ],
+                "text": "ارتفع التدفق الليلي الأدنى بمقدار 39.65 متر مكعب/ساعة (انحراف معياري 4.37)."
+              },
+              {
+                "text": "سُجل انخفاض عام في الضغوط بنسبة 72% من الحساسات مع هبوط محلي قوي في الحساس n506 بقيمة -0.292 متر.",
+                "evidence": [
+                  "E4"
+                ]
+              }
+            ],
+            "summary": "تظهر تنبيهات متسقة في المنطقة A مع تجاوز التدفق الداخلي للتوقعات بشكل مستمر (71% من الفترات)، وارتفاع ملحوظ في التدفق الليلي الأدنى بمقدار 39.65 متر مكعب/ساعة، وهبوط في الضغوط بنسبة 72% مع تركز الهبوط الأقوى قرب الحساس n506. يُرجى إرسال فريق صيانة للتحقق من وجود تسرب."
+          },
+          "evidence_id": "E6",
+          "error": null
+        },
+        {
+          "tool": "read_telemetry",
+          "reason": "Reading telemetry for suspect sensor p227 to inspect its behaviour in detail.",
+          "input": {
+            "hours": 24,
+            "sensors": [
+              "p227"
+            ],
+            "zone": "A",
+            "end": "2019-01-17 06:00:00"
+          },
+          "evidence_id": "E7",
+          "error": null
+        },
+        {
+          "tool": "submit_findings",
+          "reason": "Submitting findings for sensor fault due to frozen flow sensor p227.",
+          "input": {
+            "missing_evidence": "فحص وإصلاح حساس التدفق p227 للتأكد من دقة قياسات التدفق الداخلي للزون.",
+            "zone": "A",
+            "verdict": "sensor_fault",
+            "summary": "تبين من خلال فحص جودة الحساسات أن حساس التدفق p227 مجمد (بقيمة ثابتة 55.49 متر مكعب/ساعة)، مما يؤثر على موثوقية توازن التدفق. عليه، التصنيف الحالي هو عطل في الحساس ويتطلب إرسال فريق لفحص الحساس.",
+            "confidence": 0.8,
+            "excluded_explanations": [
+              "تم استبعاد الاعتماد على توازن التدفق نظراً لوجود حساس تدفق مشبوه (مجمد)، رغم وجود انخفاض في الضغوط وارتفاع في التدفق الليلي."
+            ],
+            "claims": [
+              {
+                "evidence": [
+                  "E2",
+                  "E7"
+                ],
+                "text": "حساس التدفق p227 يظهر قراءات مجمدة (ثابتة عند 55.49 متر مكعب/ساعة)، مما يجعل مدخلات توازن التدفق غير موثوقة بالكامل وفقاً لقواعد التدقيق."
+              }
+            ]
+          },
+          "evidence_id": "E8",
+          "error": null
+        },
+        {
+          "tool": "draft_work_order",
+          "reason": "Drafting work order for sensor inspection following auditor approval for sensor_fault.",
+          "input": {
+            "title": "فحص وإصلاح حساس التدفق المجمد p227 في المنطقة A",
+            "location_hint": "موقع حساس التدفق p227 في المنطقة A",
+            "priority": "P2",
+            "actions": [
+              "فحص واختبار حساس التدفق p227",
+              "إصلاح أو استبدال الحساس المجمد لاستعادة موثوقية توازن التدفق"
+            ],
+            "justification": "أكد فحص جودة الحساسات وقراءات التليمتري أن الحساس p227 مجمد بقيمة ثابتة (E2, E7)، مما أدى إلى اعتماد نتيجة عطل الحساس من قبل المدقق (E8)."
+          },
+          "evidence_id": "E9",
+          "error": null
+        },
+        {
+          "tool": "send_alert",
+          "reason": "Sending alert to operator regarding sensor fault and drafted work order.",
+          "input": {
+            "message": "تم رصد عطل في حساس التدفق p227 (قراءات مجمدة) في المنطقة A. تم إعداد مسودة أمر صيانة للفحص.",
+            "severity": "medium"
+          },
+          "evidence_id": "E10",
+          "error": null
+        }
+      ],
+      "rejected_calls": [],
+      "error": null,
+      "fallback_reason": null
+    },
+    {
+      "case": "normal demand, zone A",
+      "goal": "هل الارتفاع في استهلاك المنطقة A اليوم طبيعي أم يحتاج فحصاً؟",
+      "zone": "A",
+      "as_of": "2019-01-10 12:00",
+      "repeat": 1,
+      "status": "closed",
+      "mode": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "verdict": "explained_by_demand",
+      "confidence": 0.85,
+      "auditor_decisions": [
+        "approve"
+      ],
+      "work_order": false,
+      "tokens_in": 26170,
+      "tokens_out": 684,
+      "seconds": 55.8,
+      "planners": [
+        "auditor",
+        "gemini:gemini-3.5-flash-lite",
+        "system"
+      ],
+      "tool_calls": [
+        {
+          "tool": "check_sensor_quality",
+          "reason": "التحقق من جودة أجهزة القياس في المنطقة A قبل الاعتماد على القراءات.",
+          "input": {
+            "zone": "A"
+          },
+          "evidence_id": "E1",
+          "error": null
+        },
+        {
+          "tool": "compare_flow_balance",
+          "reason": "مقارنة التدفق المقاس بالطلب المتوقع لتحديد ما إذا كان هناك فائض غير مبرر في المنطقة A.",
+          "input": {
+            "zone": "A"
+          },
+          "evidence_id": "E2",
+          "error": null
+        },
+        {
+          "tool": "check_pressure_trend",
+          "reason": "فحص اتجاهات الضغط في المنطقة A للتأكد من وجود مؤشرات محلية على تسرب.",
+          "input": {
+            "zone": "A"
+          },
+          "evidence_id": "E3",
+          "error": null
+        },
+        {
+          "tool": "list_alerts",
+          "reason": "التحقق من تنبيهات المراقبة السابقة في المنطقة A.",
+          "input": {
+            "zone": "A"
+          },
+          "evidence_id": "E4",
+          "error": null
+        },
+        {
+          "tool": "submit_findings",
+          "reason": "إرسال النتائج النهائية التي تؤكد أن الارتفاع طبيعي ومفسر بالطلب.",
+          "input": {
+            "verdict": "explained_by_demand",
+            "confidence": 0.85,
+            "claims": [
+              {
+                "text": "جميع أجهزة القياس في المنطقة A تعمل بحالة ممتازة وخالية من الأعطال.",
+                "evidence": [
+                  "E1"
+                ]
+              },
+              {
+                "evidence": [
+                  "E2"
+                ],
+                "text": "الحد الأدنى للتدفق الليلي (Night Flow) لم يشهد ارتفاعاً ملحوظاً، كما أن الحجم غير المبرر يمتلك حداً أدنى سالباً مما يشير إلى أن الارتفاع طبيعي وضمن نطاق تذبذب الطلب المتوقع."
+              },
+              {
+                "text": "لا توجد مؤشرات قوية على هبوط واسع في الضغط أو تنبيهات مستمرة تدعم وجود تسرب حقيقي.",
+                "evidence": [
+                  "E3",
+                  "E4"
+                ]
+              }
+            ],
+            "summary": "أظهرت التحليلات أن أجهزة القياس سليمة وأن الارتفاع في استهلاك المنطقة A طبيعي ومفسر بتغيرات الطلب، حيث لم يُسجل ارتفاع في التدفق الليلي ولا توجد أدلة كافية على وجود تسرب.",
+            "excluded_explanations": [
+              "وجود تسرب فعلي (مرفوض لعدم ارتفاع التدفق الليلي وعدم وجود حد أدنى موجب للحجم غير المبرر وضئيلة هبوط الضغط)",
+              "عطل في الحساسات (مرفوض لأن جودة الحساسات سليمة)"
+            ],
+            "zone": "A"
+          },
+          "evidence_id": "E5",
+          "error": null
+        },
+        {
+          "tool": "send_alert",
+          "reason": "إرسال تنبيه للمشغل بنتيجة التحقيق.",
+          "input": {
+            "message": "الارتفاع في استهلاك المنطقة A طبيعي ومفسر بتغيرات الطلب الطبيعية. أجهزة القياس سليمة ولا توجد أدلة على تسرب.",
+            "severity": "info"
+          },
+          "evidence_id": "E6",
+          "error": null
+        }
+      ],
+      "rejected_calls": [],
+      "error": null,
+      "fallback_reason": null
+    }
+  ]
+}

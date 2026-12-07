@@ -1,0 +1,333 @@
+{
+  "run_at": "2026-12-07T14:55:13",
+  "provider": "Gemini",
+  "models": [
+    "gemini-3.5-flash-lite"
+  ],
+  "sdk": "google-genai 3.7.0",
+  "connection_check": {
+    "verified": true,
+    "checked_at": "2026-12-07 14:53:11",
+    "model": "gemini-3.5-flash-lite",
+    "skipped_models": [],
+    "visible_gemini_models": [
+      "gemini-2.5-flash",
+      "gemini-2.5-flash-image",
+      "gemini-2.5-flash-lite",
+      "gemini-2.5-pro",
+      "gemini-3-pro-image",
+      "gemini-3.1-flash-image",
+      "gemini-3.1-flash-lite",
+      "gemini-3.1-flash-lite-image",
+      "gemini-3.5-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-3.6-flash",
+      "gemini-3.7-flash",
+      "gemini-3.8-flash",
+      "gemini-4-argon",
+      "gemini-4-carbon",
+      "gemini-4-hydrogen",
+      "gemini-4-neon",
+      "gemini-nano-banana-2.1",
+      "gemini-omni-flash-preview"
+    ],
+    "tokens": {
+      "in": 34,
+      "out": 1
+    }
+  },
+  "fallback": "disabled",
+  "results": [
+    {
+      "case": "leak, zone A",
+      "goal": "حقق في تنبيهات المنطقة A وحدد إن كانت تستحق إرسال فريق صيانة",
+      "zone": "A",
+      "as_of": "2019-01-17 06:00",
+      "repeat": 1,
+      "status": "awaiting_approval",
+      "mode": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "verdict": "leak_suspected",
+      "confidence": 0.95,
+      "auditor_decisions": [
+        "approve"
+      ],
+      "work_order": true,
+      "tokens_in": 38260,
+      "tokens_out": 1374,
+      "seconds": 67.9,
+      "planners": [
+        "auditor",
+        "gemini:gemini-3.5-flash-lite",
+        "system"
+      ],
+      "tool_calls": [
+        {
+          "tool": "list_alerts",
+          "reason": "التحقق من التنبيهات المسجلة في المنطقة A لتحديد حجم المشكلة وتوقيتها",
+          "input": {
+            "zone": "A"
+          },
+          "evidence_id": "E1",
+          "error": null
+        },
+        {
+          "tool": "check_sensor_quality",
+          "reason": "فحص جودة وحالة الحساسات في المنطقة A للتأكد من موثوقية القراءات",
+          "input": {
+            "zone": "A",
+            "end": "2019-01-17 06:00",
+            "hours": 48
+          },
+          "evidence_id": "E2",
+          "error": null
+        },
+        {
+          "tool": "compare_flow_balance",
+          "reason": "مقارنة التدفق الوارد مع الطلب المتوقع وحساب حجم المياه غير المبررة والحد الأدنى للتدفق الليلي",
+          "input": {
+            "end": "2019-01-17 06:00",
+            "hours": 48,
+            "zone": "A"
+          },
+          "evidence_id": "E3",
+          "error": null
+        },
+        {
+          "tool": "check_pressure_trend",
+          "reason": "فحص اتجاهات الضغط في المنطقة A للكشف عن وجود انخفاض موضعي يشير لموقع كسر أو تسريب",
+          "input": {
+            "hours": 48,
+            "zone": "A",
+            "end": "2019-01-17 06:00"
+          },
+          "evidence_id": "E4",
+          "error": null
+        },
+        {
+          "tool": "estimate_energy_loss",
+          "reason": "تقدير الطاقة والمياه المفقودة المرتبطة بحجم الفاقد غير المبرر في المنطقة A",
+          "input": {
+            "volume_low": 766.29,
+            "zone": "A",
+            "volume_high": 1350.09,
+            "volume_units": "m3"
+          },
+          "evidence_id": "E5",
+          "error": null
+        },
+        {
+          "tool": "submit_findings",
+          "reason": "تقديم النتائج النهائية المؤكدة بوجود تسريب في المنطقة A بناءً على الأدلة المتسقة والموثوقة",
+          "input": {
+            "verdict": "leak_suspected",
+            "confidence": 0.95,
+            "summary": "أظهرت التحليلات في المنطقة A وجود تسريب مائي مؤكد بنسبة ثقة 95%. تجاوز التدفق الوارد النطاق المتوقع بشكل مستمر (31 فترة فوق p90) مع حجم مياه غير مبررة يتراوح بين 766 و1350 م³، وارتفاع في التدفق الليلي، وانخفاض في ضغوط الشبكة يتركز قرب الحساس n506. الحساسات تعمل بكفاءة تامة.",
+            "claims": [
+              {
+                "evidence": [
+                  "E1",
+                  "E3"
+                ],
+                "text": "سُجّل ارتفاع مستمر في التدفق الوارد تجاوز الحد الأعلى للنموذج (p90) لمدة 31 فترة، مع حجم مياه غير مبررة يتراوح بين 766 و1350 متراً مكعباً."
+              },
+              {
+                "evidence": [
+                  "E3"
+                ],
+                "text": "ارتفاع ملحوظ في الحد الأدنى للتدفق الليلي (Minimum Night Flow) مقارنة بالقيمة الأساسية، مما يدعم وجود تسريب مستمر."
+              },
+              {
+                "evidence": [
+                  "E2"
+                ],
+                "text": "كافة حساسات المنطقة سليمة وخالية من الأخطاء، مما يضمن موثوقية القراءات."
+              },
+              {
+                "evidence": [
+                  "E4"
+                ],
+                "text": "وجود انخفاض في ضغوط المنطقة بمتوسط -0.16 متر وأقوى هبوط محلي عند الحساس n506 بقيمة -0.29 متر."
+              }
+            ],
+            "zone": "A",
+            "missing_evidence": "لا توجد أدلة مفقودة، جميع المؤشرات متسقة وتؤكد وجود تسريب.",
+            "excluded_explanations": [
+              "تم استبعاد كون الزيادة ناتجة عن تغير في الطلب الطبيعي نظراً لتجاوز القراءات نطاق p90 بنسبة 69% من الفترات وارتفاع التدفق الليلي بوضوح.",
+              "تم استبعاد وجود أعطال في الحساسات لعدم وجود أي قراءات تالفة أو مشبوهة."
+            ]
+          },
+          "evidence_id": "E6",
+          "error": null
+        },
+        {
+          "tool": "draft_work_order",
+          "reason": "صياغة أمر عمل لإرسال فريق صيانة للمنطقة A بناءً على اعتماد المدقق لوجود تسريب مشتبه به",
+          "input": {
+            "justification": "أكدت الأدلة (E1, E3, E4) وجود تسريب محتمل في المنطقة A مع حجم مياه غير مبررة يتراوح بين 766 و1350 م³، وهبوط ملحوظ في الضغط عند الحساس n506 (استناداً إلى E6).",
+            "actions": [
+              "فحص شبكة التوزيع في المنطقة A والبحث عن كسور ظاهرة أو خفية في الأنابيب",
+              "إجراء مسح صوتي (Acoustic Survey) ابتداءً من الحساس n506 نظراً لوجود أقوى هبوط محلي للضغط",
+              "التحقق من المحابس والوصلات الفرعية في القطاعات التي تشهد أعلى تدفق ليلي"
+            ],
+            "priority": "P1",
+            "location_hint": "المنطقة A، بالقرب من الحساس n506 حيث سُجّل أقوى هبوط محلي للضغط (-0.29 متر)",
+            "title": "أمر عمل فحص تسريب في المنطقة A"
+          },
+          "evidence_id": "E7",
+          "error": null
+        },
+        {
+          "tool": "send_alert",
+          "reason": "إرسال تنبيه نهائي للمشغل بخصوص نتائج التحقيق في المنطقة A",
+          "input": {
+            "severity": "high",
+            "message": "تم تأكيد شبه تسريب في المنطقة A بنسبة ثقة 95%. حجم المفقودات المقدر بين 766 و1350 م³، مع هبوط ضغط قوي قرب الحساس n506. تم إعداد مسودة أمر عمل للفريق الميداني (P1)."
+          },
+          "evidence_id": "E8",
+          "error": null
+        }
+      ],
+      "rejected_calls": [],
+      "error": null,
+      "fallback_reason": null
+    },
+    {
+      "case": "no flow meter, zone B",
+      "goal": "حقق في المنطقة B وحدد إن كانت تحتاج فحصاً",
+      "zone": "B",
+      "as_of": "2019-07-12 12:00",
+      "repeat": 1,
+      "status": "closed",
+      "mode": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "verdict": "undetermined",
+      "confidence": 0.9,
+      "auditor_decisions": [
+        "return_to_investigator",
+        "approve_with_lower_confidence"
+      ],
+      "work_order": false,
+      "tokens_in": 31254,
+      "tokens_out": 840,
+      "seconds": 51.7,
+      "planners": [
+        "auditor",
+        "gemini:gemini-3.5-flash-lite"
+      ],
+      "tool_calls": [
+        {
+          "tool": "check_sensor_quality",
+          "reason": "التحقق من جودة أجهزة القياس في المنطقة B قبل اعتماد القراءات.",
+          "input": {
+            "zone": "B"
+          },
+          "evidence_id": "E1",
+          "error": null
+        },
+        {
+          "tool": "list_alerts",
+          "reason": "فحص التنبيهات المسجلة في المنطقة B خلال الـ 72 ساعة الماضية.",
+          "input": {
+            "zone": "B"
+          },
+          "evidence_id": "E2",
+          "error": null
+        },
+        {
+          "tool": "check_pressure_trend",
+          "reason": "فحص اتجاهات الضغط في المنطقة B لكشف أي انخفاض غير طبيعي يشير إلى تسرب.",
+          "input": {
+            "zone": "B"
+          },
+          "evidence_id": "E3",
+          "error": null
+        },
+        {
+          "tool": "read_telemetry",
+          "reason": "قراءة بيانات الضغط التفصيلية لجهاز الاستشعار n215 في المنطقة B خلال الـ 24 ساعة الماضية.",
+          "input": {
+            "zone": "B"
+          },
+          "evidence_id": "E4",
+          "error": null
+        },
+        {
+          "tool": "submit_findings",
+          "reason": "تقديم النتائج النهائية بناءً على تحليل جودة الحساسات واتجاهات الضغط في المنطقة B.",
+          "input": {
+            "excluded_explanations": [
+              "وجود تسرب رئيسي (مرفوض لعدم وجود انخفاض ملحوظ في الضغط أو تغير غير طبيعي في المؤشرات)"
+            ],
+            "summary": "أظهر التحقيق في المنطقة B سلامة جميع الحساسات وعدم وجود أي انخفاض غير طبيعي في الضغط أو مؤشرات على تسرب، وبالتالي لا توجد حاجة لإرسال فريق صيانة حالياً.",
+            "zone": "B",
+            "claims": [
+              {
+                "evidence": [
+                  "E1"
+                ],
+                "text": "جميع حساسات الضغط في المنطقة B تعمل بشكل سليم ولا توجد أخطاء في القياس."
+              },
+              {
+                "text": "لا توجد تنبيهات تدفق أو انخفاض ملحوظ في الضغط (التغير في الضغط طفيف جداً -0.02 متر)، مما يشير إلى استقرار المنطقة وعدم وجود مؤشرات على وجود تسرب.",
+                "evidence": [
+                  "E2",
+                  "E3",
+                  "E4"
+                ]
+              }
+            ],
+            "confidence": 0.95,
+            "verdict": "explained_by_demand"
+          },
+          "evidence_id": "E5",
+          "error": null
+        },
+        {
+          "tool": "submit_findings",
+          "reason": "إعادة تقديم النتائج بالحالة الصحيحة للمنطقة التي تعتمد على الضغط فقط.",
+          "input": {
+            "summary": "المنطقة B سليمة ومستقرة ضغطياً ولا توجد مؤشرات تسرب أو حاجة لإرسال فريق فحص.",
+            "confidence": 0.9,
+            "claims": [
+              {
+                "text": "جميع حساسات الضغط في المنطقة B سليمة وخالية من الأخطاء.",
+                "evidence": [
+                  "E1"
+                ]
+              },
+              {
+                "evidence": [
+                  "E2",
+                  "E3",
+                  "E4"
+                ],
+                "text": "المنطقة B لا تحتوي على عداد تدفق والضغط مستقر مع تغير طفيف جداً (-0.02 متر)، وبالتالي لا توجد أدلة على تسرب."
+              }
+            ],
+            "zone": "B",
+            "verdict": "undetermined",
+            "excluded_explanations": [
+              "وجود تسرب مؤكد (مرفوض لغياب أي هبوط ضغطي مؤثر أو مؤشرات تدفق)"
+            ]
+          },
+          "evidence_id": "E6",
+          "error": null
+        },
+        {
+          "tool": "send_alert",
+          "reason": "إرسال تنبيه للمشغل بنتيجة التحقيق في المنطقة B.",
+          "input": {
+            "message": "المنطقة B مستقرة ضغطياً ولا توجد مؤشرات تسرب أو حاجة لفحص صيانة عاجل.",
+            "severity": "info"
+          },
+          "evidence_id": "E7",
+          "error": null
+        }
+      ],
+      "rejected_calls": [],
+      "error": null,
+      "fallback_reason": null
+    }
+  ]
+}
