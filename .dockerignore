@@ -1,0 +1,14 @@
+.git
+.github
+.venv
+.venv - Copy
+**/__pycache__
+.pytest_cache
+.env
+logs
+data/raw
+data/*.db
+data/*.db-*
+data/outbox
+data/operators.json
+data/demo_credentials.txt
