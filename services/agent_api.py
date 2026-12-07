@@ -191,7 +191,8 @@ def open_admin_session(request: Request):
     key = "admin:" + who
     with _demo_lock:
         recent = [t for t in _demo_sessions.get(key, []) if time.time() - t < 3600]
-        if len(recent) >= config.DEMO_SESSIONS_PER_CLIENT_HOUR:
+        # every browser refresh opens a new session: the local presenter is not limited, remote visitors are
+        if who != "v:local" and len(recent) >= config.DEMO_SESSIONS_PER_CLIENT_HOUR:
             _demo_sessions[key] = recent
             store.audit("open_admin_refused", None, "supervisor", None, False, "rate limit", who)
             raise HTTPException(429, "too many admin sessions from this visitor; try again later")

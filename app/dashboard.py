@@ -35,10 +35,13 @@ st.set_page_config(page_title="AquaGuard AI · Command Center", page_icon="💧"
                    initial_sidebar_state="auto")
 st.markdown(CSS, unsafe_allow_html=True)
 
-PAGES = [("overview", "🏠 نظرة عامة · Overview"), ("investigate", "🔎 التحقيق الذكي · AI Investigation"),
-         ("network", "🌐 مراقبة الشبكة · Network"), ("decision", "✅ مركز القرار · Decision Center"),
-         ("lab", "🧪 المختبر الرقمي · Digital Twin Lab"), ("evidence", "📊 الأدلة والتحليلات · Evidence"),
-         ("health", "🩺 صحة النظام · System Health")]
+PAGES = [("overview", "🏠 الرئيسية"), ("investigate", "🔎 تحقيق ذكي"), ("decision", "✅ القرارات والموافقة"),
+         ("network", "🌐 خريطة الشبكة"), ("lab", "🧪 المختبر"), ("evidence", "📊 الأدلة والنتائج"),
+         ("health", "🩺 حالة النظام")]
+PAGE_HINT = {"overview": "ملخص سريع ونقطة البداية", "investigate": "اكتب سؤالاً والوكيل يحقق بنفسه",
+             "decision": "وافق أو ارفض أوامر العمل", "network": "المناطق والحساسات على الخريطة",
+             "lab": "منصة ESP32 الحية أو المحاكي", "evidence": "كل خطوة ودليل ونتائج التقييم",
+             "health": "الخدمات والنماذج والسجل"}
 PAGE_KEYS = [p[0] for p in PAGES]
 
 
@@ -51,14 +54,27 @@ def go_to(page: str, **state):
 health, _ = api("GET", f"{AGENT}/health", timeout=4)
 DEMO_ON = bool(health and (health.get("public_demo") or {}).get("enabled"))
 OPEN_ADMIN = bool(health and (health.get("public_demo") or {}).get("open_admin"))
-# Visitors land straight in the command center with an anonymous demo session (lowest role, enforced by the
-# agent service). Operators and supervisors use the separate administrative login below.
+# Open access (team decision, AQUAGUARD_OPEN_ADMIN=1): everyone who opens the site gets the full session
+# automatically - no login, no visitor/admin split. Every action is still checked and audited by the agent
+# service. With open access off, visitors get the restricted demo session and admins use the login.
+if st.session_state.get("token"):
+    api("GET", f"{AGENT}/auth/me", timeout=4)       # an expired session is dropped by api() on 401 ...
+    if not st.session_state.get("token"):           # ... and a fresh one is opened silently below
+        for _k in ("user", "role"):
+            st.session_state.pop(_k, None)
+if not st.session_state.get("token") and OPEN_ADMIN and not st.session_state.get("open_refused"):
+    _d, _e = api("POST", f"{AGENT}/auth/open_admin", timeout=6)
+    if _d:
+        st.session_state.update(token=_d["token"], user=_d["username"], role=_d["role"])
+    else:
+        st.session_state["open_refused"] = _e
 if not st.session_state.get("token") and DEMO_ON and not st.session_state.get("demo_refused"):
     _d, _e = api("POST", f"{AGENT}/auth/demo", timeout=6)
     if _d:
         st.session_state.update(token=_d["token"], user=_d["username"], role="demo")
     else:
         st.session_state["demo_refused"] = _e
+OPEN_SESSION = str(st.session_state.get("user", "")).startswith("guest-admin-")
 
 
 def open_admin_button():
@@ -88,10 +104,11 @@ def admin_login_form():
 
 
 with st.sidebar:
-    st.markdown(f"<h2 style='margin-bottom:0'>💧 AquaGuard AI</h2><div style='color:{C['muted']};font-size:0.85rem'>"
-                "مركز ذكاء المياه والطاقة · بإشراف بشري</div>", unsafe_allow_html=True)
-    st.write("")
-    if st.session_state.get("role") == "demo":
+    st.markdown(f"<div class='ag-brand'><span>💧</span><div><b>AquaGuard AI</b><small>كشف فاقد المياه والطاقة بالذكاء "
+                "الاصطناعي</small></div></div>", unsafe_allow_html=True)
+    if OPEN_SESSION:
+        pass                                   # open access: nothing to log into, everything is available
+    elif st.session_state.get("role") == "demo":
         st.markdown(f"{pill('👁️ زائر · عرض عام', C['cyan'])}", unsafe_allow_html=True)
         st.caption("بدون كلمة مرور. يمكنك تشغيل تحقيقات محدودة ورؤية الأدوات والأدلة والمدقق، لا الموافقة ولا التحكم.")
         if OPEN_ADMIN:
@@ -113,10 +130,17 @@ with st.sidebar:
             open_admin_button()
         st.markdown("**🔐 دخول الإدارة (مشغّل / مشرف)**")
         admin_login_form()
-    st.divider()
+    if not OPEN_SESSION:
+        st.divider()
     if "page" not in st.session_state:
         st.session_state["page"] = "overview"
     st.radio("التنقل", PAGE_KEYS, key="page", format_func=dict(PAGES).get, label_visibility="collapsed")
+    st.caption("📍 " + PAGE_HINT.get(st.session_state["page"], ""))
+    with st.expander("❓ كيف أستخدم الموقع؟"):
+        st.markdown("1. **تحقيق ذكي:** اختر حالة جاهزة أو اكتب سؤالك واضغط «ابدأ التحقيق».\n"
+                    "2. شاهد الوكيل يستدعي الأدوات خطوة بخطوة، والمدقق يراجع كل ادعاء.\n"
+                    "3. **القرارات والموافقة:** وافق على أمر العمل أو عدّله أو ارفضه.\n"
+                    "4. **المختبر:** شغّل تسرباً في المحاكي وشاهد الإنذار ثم أغلق الصمام.")
     st.divider()
     if health:
         mode = health["default_mode"]
@@ -146,7 +170,7 @@ ROLE = st.session_state.get("role", "viewer")
 IS_SUP, CAN_ACT = ROLE == "supervisor", ROLE in ("operator", "supervisor")
 IS_DEMO = ROLE == "demo"
 CAN_RUN = CAN_ACT or IS_DEMO          # demo sessions may start limited investigations (checked again by the server)
-if IS_DEMO:
+if IS_DEMO:  # only when open access is switched off
     st.markdown('<div class="ag-demo"><b>وضع العرض العام</b> · شغّل تحقيقاً حقيقياً بـ Gemini أو بالقواعد، وشاهد كل أداة '
                 'ورقم دليل وقرار المدقق المستقل. أوامر العمل التي يصيغها الوكيل هنا <b>مسودات تدريبية</b>: لا يستطيع أحد '
                 'الموافقة عليها أو إرسالها، لأن أي إجراء حقيقي يحتاج قرار إنسان مخوَّل بحسابه.</div>', unsafe_allow_html=True)
@@ -335,8 +359,19 @@ def inv_label(x: dict) -> str:
 
 # =========================================================================================== OVERVIEW
 def page_overview():
-    hero("مركز ذكاء المياه والطاقة", "وكيل يخطط ويستدعي أدوات حقيقية، ومدقق مستقل يتحقق، وإنسان يقرر. "
-         "كل رقم في هذه الصفحة من الخدمات أو من سجل الأدلة.")
+    hero("💧 أهلاً بك في AquaGuard AI", "نظام يكتشف فاقد المياه في الشبكة: وكيل ذكي يحقق بنفسه بأدوات قياس وتوقع "
+         "حقيقية، ومدقق مستقل يراجع كل ادعاء، وأنت تقرر في النهاية. كل رقم هنا محسوب من البيانات، لا شيء مكتوب يدوياً.")
+    steps = [("1", "🔎 شغّل تحقيقاً", "اختر حالة جاهزة أو اكتب سؤالك، والوكيل يختار الأدوات بنفسه.", "investigate", "ابدأ تحقيقاً ←"),
+             ("2", "✅ قرّر", "راجع الأدلة ووافق على أمر العمل أو عدّله أو ارفضه.", "decision", "اذهب إلى القرارات ←"),
+             ("3", "🧪 جرّب المختبر", "افتح تسرباً في المحاكي وشاهد الإنذار وإغلاق الصمام.", "lab", "افتح المختبر ←")]
+    cols = st.columns(3)
+    for col, (n, t, d, page, label) in zip(cols, steps):
+        with col:
+            st.markdown(f'<div class="ag-start"><div class="n">{n}</div><div class="t">{t}</div><div class="d">{d}</div></div>',
+                        unsafe_allow_html=True)
+            st.button(label, key=f"start_{page}", on_click=go_to, args=(page,), width="stretch",
+                      type="primary" if n == "1" else "secondary")
+    st.write("")
     sh = service_health()
     stats, _ = api("GET", f"{AGENT}/stats")
     zones, _ = api("GET", f"{TEL}/zones")
@@ -400,11 +435,13 @@ def page_overview():
                 st.caption(f"المنطقة {q['zone']} · النافذة {q['window'][0]} → {q['window'][1]} · من التحقيق {qinv['id']}")
         else:
             st.caption("تظهر بعد أول تحقيق في منطقة شبكة.")
-    st.markdown("#### 🤖 نشاط الوكيل الأخير")
-    act, _ = api("GET", f"{AGENT}/activity", params={"limit": 10})
-    if act:
-        df = pd.DataFrame(act)[["created_at", "inv_id", "seq", "kind", "tool", "evidence_id", "planner", "error"]]
-        st.dataframe(df, hide_index=True, width="stretch")
+    with st.expander("🤖 نشاط الوكيل الأخير (تفاصيل تقنية)"):
+        act, _ = api("GET", f"{AGENT}/activity", params={"limit": 10})
+        if act:
+            df = pd.DataFrame(act)[["created_at", "inv_id", "seq", "kind", "tool", "evidence_id", "planner", "error"]]
+            st.dataframe(df, hide_index=True, width="stretch")
+        else:
+            st.caption("لا يوجد نشاط بعد.")
 
 
 # =========================================================================================== INVESTIGATION
@@ -472,7 +509,7 @@ def investigation_inputs(prefix: str, preset=None, blank=False):
 
 
 def page_investigate():
-    hero("التحقيق الذكي · AI Investigation",
+    hero("🔎 تحقيق ذكي",
          "اكتب هدفاً، وشاهد الوكيل يختار الأدوات واحدة تلو الأخرى من الأحداث المسجلة فعلاً، ثم المدقق المستقل، ثم نقطة الموافقة.")
     left, right = st.columns([1, 2.1])
     with left:
@@ -588,7 +625,7 @@ def network_map(highlight: str | None, selected: str):
 
 
 def page_network():
-    hero("مراقبة الشبكة · Network Monitoring", "قياسات BattLeDIM التاريخية ومخرجات نموذج التوقع الحقيقية لأي نافذة تختارها.")
+    hero("🌐 خريطة الشبكة", "قياسات BattLeDIM التاريخية ومخرجات نموذج التوقع الحقيقية لأي نافذة تختارها.")
     zones, _ = api("GET", f"{TEL}/zones")
     c1, c2, c3, c4 = st.columns(4)
     zone = c1.selectbox("المنطقة", ["A", "C", "B"], format_func=lambda z: (zones or {}).get(z, {}).get("name_ar", z))
@@ -708,7 +745,7 @@ def receipt(wo: dict):
 
 
 def page_decision():
-    hero("مركز القرار · Decision Center", "لا يُرسل أي أمر فحص ولا يُغلق أي صمام قبل قرار إنسان مخوَّل. الوكيل يصيغ المسودة فقط.")
+    hero("✅ القرارات والموافقة", "الوكيل يجهّز مسودة أمر العمل فقط. أنت من يوافق أو يعدّل أو يرفض، ولا يُرسل شيء قبل قرارك.")
     if IS_DEMO:
         card("<b>لماذا يتوقف الوكيل هنا؟</b><br>الوكيل يجمع الأدلة والمدقق المستقل يراجعها، لكن إرسال فريق أو إغلاق صمام "
              "له كلفة وأثر حقيقي، والأدلة من SCADA ونموذج توقع وليست فحصاً ميدانياً. لذلك القرار لإنسان مسؤول بحسابه، "
@@ -757,8 +794,9 @@ def page_decision():
                 iso = st.checkbox("🔒 عزل المقطع: إغلاق صمام منصة المختبر (للمشرف فقط)", key=f"i{wo['id']}", disabled=not IS_SUP)
                 if iso:
                     confirm = st.checkbox("أؤكد أن هذا صمام منصة المختبر المعزولة فقط، وأن الإغلاق قراري", key=f"c{wo['id']}")
-            st.caption(f"سيُسجَّل القرار باسم الحساب الداخل: {st.session_state['user']} ({ROLE}). "
-                       "الخادم يرفض أي موافقة مكررة أو متزامنة على الأمر نفسه.")
+            st.caption(("يُسجَّل قرارك في سجل التدقيق باسم جلستك. " if OPEN_SESSION else
+                        f"سيُسجَّل القرار باسم الحساب الداخل: {st.session_state['user']} ({ROLE}). ")
+                       + "الخادم يرفض أي موافقة مكررة أو متزامنة على الأمر نفسه.")
 
             def decide(kind, wo=wo, actions=actions, pr=pr, note=note, iso=iso, confirm=confirm):
                 if iso and not confirm:
@@ -797,7 +835,7 @@ def page_decision():
 
 # =========================================================================================== LAB
 def page_lab():
-    hero("المختبر الرقمي · Digital Twin Lab", "منصة ESP32 حقيقية (أو محاكيها) بين عدادَي تدفق: أي ماء يختفي بينهما هو «فاقد» يمكن قياسه.")
+    hero("🧪 المختبر", "منصة ESP32 حقيقية (أو محاكيها) بين عدادَي تدفق: أي ماء يختفي بينهما هو «فاقد» يمكن قياسه.")
 
     @st.fragment(run_every=2)
     def live():
@@ -929,7 +967,7 @@ def tool_digest(inv: dict) -> dict:
 
 
 def page_evidence():
-    hero("الأدلة والتحليلات · Evidence & Analytics", "الأدلة التشغيلية المسجلة منفصلة عن التقييم العلمي على بيانات المحاكاة.")
+    hero("📊 الأدلة والنتائج", "الأدلة التشغيلية المسجلة منفصلة عن التقييم العلمي على بيانات المحاكاة.")
     t_ops, t_sci, t_cmp = st.tabs(["🗂️ الأدلة التشغيلية", "🔬 التقييم العلمي", "⚖️ مقارنة تحقيقين"])
     invs = latest_investigations(100)
     with t_ops:
@@ -1034,7 +1072,7 @@ def page_evidence():
 
 # =========================================================================================== HEALTH
 def page_health():
-    hero("صحة النظام · System Health", "حالة كل خدمة كما قيست الآن. لا يُعلَّم أي شيء «سليماً» دون تحقق.")
+    hero("🩺 حالة النظام", "حالة كل خدمة كما قيست الآن. لا يُعلَّم أي شيء «سليماً» دون تحقق.")
     sh = service_health()
     c = st.columns(3)
     for col, (name, label) in zip(c, (("telemetry", "خدمة القياسات · 8101"), ("forecast", "خدمة التوقع · 8102"), ("agent", "خدمة الوكيل · 8100"))):

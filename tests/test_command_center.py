@@ -91,16 +91,35 @@ def dash(system, monkeypatch):
     return make
 
 
-def test_dashboard_opens_directly_as_public_demo_visitor(dash):
+def test_dashboard_opens_with_full_access_and_no_login(dash):
+    """Open access (team decision): anyone who opens the site gets the full session automatically."""
+    at = dash().run()
+    assert not at.exception
+    assert at.session_state["role"] == "supervisor" and at.session_state["user"].startswith("guest-admin-")
+    assert not any("دخول" in b.label for b in at.button)            # no login, no visitor/admin split
+    assert not at.text_input                                        # no password field anywhere
+    assert not any("وضع العرض العام" in m.value for m in at.markdown)
+    assert any("ابدأ تحقيقاً" in b.label for b in at.button)
+
+
+def test_open_access_session_can_decide_and_use_the_lab(dash):
+    at = dash(page="lab").run()
+    assert not at.exception
+    sup = [b for b in at.button if any(k in b.label for k in ("معايرة الآن", "حقن"))]
+    assert sup and not any(b.disabled for b in sup)
+
+
+def test_demo_visitor_when_open_access_is_off(dash, monkeypatch):
+    monkeypatch.setattr(config, "OPEN_ADMIN", False)
     at = dash().run()
     assert not at.exception
     assert at.session_state["role"] == "demo" and at.session_state["user"].startswith("demo-")
-    assert any("دخول الإدارة" in b.label for b in at.button)       # separate, clearly labelled admin entry
     assert any("وضع العرض العام" in m.value for m in at.markdown)
 
 
 def test_dashboard_without_public_demo_shows_login(dash, monkeypatch):
     monkeypatch.setattr(config, "PUBLIC_DEMO", False)
+    monkeypatch.setattr(config, "OPEN_ADMIN", False)
     at = dash().run()
     assert not at.exception
     assert not at.session_state["token"] if "token" in at.session_state else True
@@ -108,12 +127,14 @@ def test_dashboard_without_public_demo_shows_login(dash, monkeypatch):
 
 
 @pytest.mark.parametrize("page", PAGES)
-def test_every_page_renders_for_demo_visitor(dash, page):
+def test_every_page_renders_for_demo_visitor(dash, page, monkeypatch):
+    monkeypatch.setattr(config, "OPEN_ADMIN", False)
     at = dash(page=page).run()
     assert not at.exception, [e.value for e in at.exception]
 
 
-def test_demo_visitor_runs_investigation_but_cannot_decide(dash, system):
+def test_demo_visitor_runs_investigation_but_cannot_decide(dash, system, monkeypatch):
+    monkeypatch.setattr(config, "OPEN_ADMIN", False)
     at = dash(page="investigate").run()
     assert list(at.radio(key="g_mode").options) == ["✨ Gemini (Free Tier)", "⚙️ قواعد (بدون إنترنت)", "تلقائي"]
     at.selectbox(key="preset").set_value(list(at.selectbox(key="preset").options)[0])
@@ -195,9 +216,7 @@ def test_health_page_shows_gemini_status_without_claiming_connection(dash, monke
     assert "متصل ✅" not in html
 
 
-def test_admin_button_enters_without_password(dash):
-    at = dash().run()
-    next(b for b in at.button if "دخول الإدارة (بدون كلمة مرور)" in b.label).click()
-    at.run()
-    assert not at.exception
-    assert at.session_state["role"] == "supervisor" and at.session_state["user"].startswith("guest-admin-")
+@pytest.mark.parametrize("page", PAGES)
+def test_every_page_renders_with_open_access(dash, page):
+    at = dash(page=page).run()
+    assert not at.exception, [e.value for e in at.exception]

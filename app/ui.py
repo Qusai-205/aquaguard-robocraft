@@ -87,6 +87,27 @@ div[data-testid="stExpander"] {{ border-radius: 12px; border-color: {C['line']};
 [data-testid="stSidebarCollapseButton"], [data-testid="stExpandSidebarButton"] {{ direction: ltr; }}
 /* RTL: a collapsed sidebar is shifted the wrong way and stays as a squeezed strip - hide it outright */
 [data-testid="stSidebar"][data-collapsed="true"] {{ display: none !important; }}
+/* ---- look & feel: brand block, sidebar menu, start cards, softer buttons */
+.ag-brand {{ display:flex; gap:10px; align-items:center; padding: 4px 2px 12px; border-bottom: 1px solid {C['line']}; margin-bottom: 10px; }}
+.ag-brand span {{ font-size: 2rem; }} .ag-brand b {{ font-size: 1.15rem; color: {C['text']}; display:block; }}
+.ag-brand small {{ color: {C['muted']}; font-size: 0.78rem; }}
+[data-testid="stSidebar"] .stRadio [role="radiogroup"] {{ gap: 4px; }}
+[data-testid="stSidebar"] .stRadio label {{ width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid transparent;
+  transition: background .15s, border-color .15s; cursor: pointer; font-size: 0.98rem; }}
+[data-testid="stSidebar"] .stRadio label:hover {{ background: #13263d; border-color: {C['line']}; }}
+[data-testid="stSidebar"] .stRadio label:has(input:checked) {{ background: linear-gradient(90deg, rgba(68,212,241,0.16), rgba(68,212,241,0.05));
+  border-color: {C['cyan']}; font-weight: 700; }}
+[data-testid="stSidebar"] .stRadio label[data-baseweb="radio"] > div:first-child {{ display: none !important; }}
+.ag-start {{ background: {C['card']}; border: 1px solid {C['line']}; border-radius: 16px; padding: 16px 18px 12px; min-height: 128px;
+  transition: transform .15s, border-color .15s; margin-bottom: 8px; }}
+.ag-start:hover {{ transform: translateY(-2px); border-color: {C['cyan']}; }}
+.ag-start .n {{ width: 30px; height: 30px; line-height: 30px; text-align: center; border-radius: 50%; background: {C['cyan']};
+  color: {C['bg']}; font-weight: 800; margin-bottom: 8px; }}
+.ag-start .t {{ font-size: 1.1rem; font-weight: 700; color: {C['text']}; }}
+.ag-start .d {{ color: {C['muted']}; font-size: 0.88rem; margin-top: 4px; }}
+.stButton > button {{ border-radius: 12px; padding: 0.5rem 1rem; font-weight: 600; transition: transform .1s; }}
+.stButton > button:hover {{ transform: translateY(-1px); }}
+.ag-card, .ag-kpi {{ transition: border-color .15s; }} .ag-card:hover, .ag-kpi:hover {{ border-color: #2b4a6b; }}
 .ag-demo {{ background: linear-gradient(90deg, rgba(68,212,241,0.14), rgba(167,139,250,0.10)); border: 1px solid {C['cyan']};
            border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; font-size: 0.9rem; }}
 .ag-demo b {{ color: {C['cyan']}; }}
