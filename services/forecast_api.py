@@ -15,10 +15,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from aquaguard import analytics, config, forecasting  # noqa: E402
+from aquaguard import analytics, auth, config, forecasting  # noqa: E402
 
 app = FastAPI(title="AquaGuard Forecast API", version="1.0")
 
@@ -85,6 +85,21 @@ def forecast(zone: str, start: str | None = None, end: str | None = None, hours:
     })
 
 
+@app.get("/pump_plan/{zone}")
+def pump_plan(zone: str, end: str | None = None, hours: int = Query(24, ge=6, le=48)):
+    """Pump-schedule suggestion for a tank-fed zone, from data up to `end` only. Never sent to a pump."""
+    from aquaguard import pumping
+    zones = analytics.load_zones()
+    if zone not in zones or zone == "LAB":
+        raise HTTPException(404, f"unknown network zone '{zone}'")
+    if not end:
+        raise HTTPException(422, "end (the investigation time) is required")
+    as_of = analytics.parse_ts(end)
+    if not (datetime(2018, 1, 12) <= as_of <= datetime(2019, 12, 31, 23, 0)):
+        raise HTTPException(422, "end must be inside the BattLeDIM range 2018-01-12 .. 2019-12-31")
+    return _clean(pumping.plan(zone, as_of, hours))
+
+
 @app.get("/balance/{zone}")
 def balance(zone: str, start: str | None = None, end: str | None = None, hours: float | None = None):
     start_dt, end_dt = _window(zone, start, end, hours)
@@ -92,7 +107,13 @@ def balance(zone: str, start: str | None = None, end: str | None = None, hours: 
 
 
 @app.post("/lab/calibrate")
-def lab_calibrate(minutes: float = 2.0):
+def lab_calibrate(minutes: float = Query(2.0, ge=0.5, le=30), x_ops_token: str = Header(default="")):
+    """Recalibration changes what counts as a leak on the lab rig, so only the agent service
+    (after a supervisor login) may call it."""
+    try:
+        auth.check_shared_token(x_ops_token, config.OPS_TOKEN, "ops token")
+    except auth.AuthError as exc:
+        raise HTTPException(exc.status, exc.detail) from None
     try:
         return forecasting.calibrate_lab(minutes)
     except ValueError as exc:

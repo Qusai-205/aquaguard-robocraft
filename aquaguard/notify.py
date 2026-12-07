@@ -20,7 +20,10 @@ from . import config
 def _outbox(name: str, text: str) -> str:
     path = config.OUTBOX_DIR / f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{name}.md"
     path.write_text(text, encoding="utf-8")
-    return str(path.relative_to(config.ROOT))
+    try:
+        return str(path.relative_to(config.ROOT))
+    except ValueError:   # outbox configured outside the project folder
+        return str(path)
 
 
 def _ntfy(title: str, text: str, priority: str = "default", tags: str = "droplet") -> dict:
@@ -54,10 +57,12 @@ def send_operator_alert(inv_id: str, severity: str, message: str, details: dict)
             "telegram": _telegram(f"{title}\n{message}")}
 
 
-def queue_device_command(device_id: str, command: str, payload: dict) -> dict:
+def queue_device_command(device_id: str, command: str, payload: dict, request_id: str, requested_by: str) -> dict:
+    """Queue a lab-rig command. request_id makes it idempotent: a retried or replayed call is queued once."""
     try:
         r = requests.post(f"{config.TELEMETRY_URL}/device/{device_id}/commands", timeout=8,
-                          headers={"X-Ops-Token": config.DEVICE_TOKEN}, json={"command": command, "payload": payload})
+                          headers={"X-Ops-Token": config.OPS_TOKEN},
+                          json={"command": command, "payload": payload, "request_id": request_id, "requested_by": requested_by})
         return {"sent": r.ok, "status": r.status_code, "response": r.json() if r.ok else r.text[:200]}
     except requests.RequestException as exc:
         return {"sent": False, "reason": str(exc)[:120]}
@@ -77,7 +82,9 @@ def dispatch_work_order(wo: dict, operator: str, isolate_valve: bool) -> dict:
            "telegram": _telegram(f"أمر عمل معتمد {wo['id']}: {wo['title']} ({wo['zone']}, {wo['priority']})")}
     if wo["zone"] == "LAB":
         out["device_indicator"] = queue_device_command("lab-01", "dispatch_indicator",
-                                                       {"wo": wo["id"], "priority": wo["priority"]})
+                                                       {"wo": wo["id"], "priority": wo["priority"]},
+                                                       f"{wo['id']}:dispatch_indicator", operator)
         if isolate_valve:
-            out["device_valve"] = queue_device_command("lab-01", "close_valve", {"wo": wo["id"], "by": operator})
+            out["device_valve"] = queue_device_command("lab-01", "close_valve", {"wo": wo["id"], "by": operator},
+                                                       f"{wo['id']}:close_valve", operator)
     return out

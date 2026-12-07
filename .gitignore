@@ -11,3 +11,7 @@ data/sim_state.json
 data/lab_calibration.json
 firmware/aquaguard_lab/config.h
 .pytest_cache/
+data/operators.json
+data/operators.tmp
+data/demo_credentials.txt
+.venv - Copy/

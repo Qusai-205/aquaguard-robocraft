@@ -1,31 +1,245 @@
 {
   "summary": {
-    "protocol": "investigation at leak start + 3h steps up to 72h; first audited leak_suspected verdict",
-    "leaks": 19,
-    "detected_within_12h": 10,
-    "detected_within_24h": 12,
-    "detected_within_72h": 15,
-    "leaks_with_clean_baseline": 14,
-    "clean_detected_within_12h": 5,
-    "clean_detected_within_24h": 7,
-    "clean_detected_within_72h": 10,
-    "clean_baseline_note": "a leak is 'clean' when the investigation 3 h before it started did not already say leak_suspected (otherwise an older growing leak may explain the detection)",
-    "old_model_reference": {
+    "benchmark": "BattLeDIM 2019 (L-TOWN, simulated). Not field validation.",
+    "planner": "offline rule planner (deterministic). Claude-mode runs are reported separately in docs/llm_trials.md.",
+    "detection_protocol": "investigations at leak start + 3 h steps up to 72 h; first audited leak_suspected verdict",
+    "old_model_reference_raw": {
       "within_12h": 3,
       "within_24h": 6,
-      "within_72h": 8
+      "within_72h": 8,
+      "of": 19
     },
-    "random_investigations_without_new_leak": 40,
-    "of_which_stable": 20,
-    "false_leak_verdicts_on_stable": 0,
-    "stable_verdicts": {
-      "sensor_fault": 1,
-      "explained_by_demand": 8,
-      "undetermined": 11
+    "detection_raw": {
+      "within_12h": {
+        "count": 10,
+        "of": 19,
+        "rate": 0.526,
+        "ci95": [
+          0.317,
+          0.727
+        ]
+      },
+      "within_24h": {
+        "count": 12,
+        "of": 19,
+        "rate": 0.632,
+        "ci95": [
+          0.41,
+          0.809
+        ]
+      },
+      "within_72h": {
+        "count": 15,
+        "of": 19,
+        "rate": 0.789,
+        "ci95": [
+          0.567,
+          0.915
+        ]
+      }
     },
-    "of_which_growing_incipient_leak": 20,
-    "leak_verdicts_on_growing": 3,
-    "note": "Simulated benchmark (BattLeDIM L-TOWN). Not field validation."
+    "detection_clean_baseline": {
+      "within_12h": {
+        "count": 5,
+        "of": 14,
+        "rate": 0.357,
+        "ci95": [
+          0.163,
+          0.612
+        ]
+      },
+      "within_24h": {
+        "count": 7,
+        "of": 14,
+        "rate": 0.5,
+        "ci95": [
+          0.268,
+          0.732
+        ]
+      },
+      "within_72h": {
+        "count": 10,
+        "of": 14,
+        "rate": 0.714,
+        "ci95": [
+          0.454,
+          0.883
+        ]
+      }
+    },
+    "contaminated_leaks": [
+      {
+        "link": "p827",
+        "pre_start": {
+          "minus_3h": "leak_suspected",
+          "minus_12h": "undetermined"
+        },
+        "detected_after_h": 3
+      },
+      {
+        "link": "p142",
+        "pre_start": {
+          "minus_3h": "leak_suspected",
+          "minus_12h": "leak_suspected"
+        },
+        "detected_after_h": 3
+      },
+      {
+        "link": "p586",
+        "pre_start": {
+          "minus_3h": "leak_suspected",
+          "minus_12h": "undetermined"
+        },
+        "detected_after_h": 3
+      },
+      {
+        "link": "p800",
+        "pre_start": {
+          "minus_3h": "leak_suspected",
+          "minus_12h": "undetermined"
+        },
+        "detected_after_h": 3
+      },
+      {
+        "link": "p123",
+        "pre_start": {
+          "minus_3h": "leak_suspected",
+          "minus_12h": "leak_suspected"
+        },
+        "detected_after_h": 3
+      }
+    ],
+    "clean_baseline_rule": "the same zone was not already leak_suspected 3 h and 12 h before the leak started",
+    "scan": {
+      "design": "one investigation every 2 days at 06:00, zones A and C, 2019-01-02..2019-12-30",
+      "investigations": 364,
+      "stable_windows": 178,
+      "growing_leak_windows": 186,
+      "false_leak_verdicts_on_stable": {
+        "count": 2,
+        "of": 178,
+        "rate": 0.011,
+        "ci95": [
+          0.003,
+          0.04
+        ]
+      },
+      "per_zone": {
+        "A": {
+          "stable_windows": 36,
+          "false_leak_verdicts": {
+            "count": 2,
+            "of": 36,
+            "rate": 0.056,
+            "ci95": [
+              0.015,
+              0.181
+            ]
+          }
+        },
+        "C": {
+          "stable_windows": 142,
+          "false_leak_verdicts": {
+            "count": 0,
+            "of": 142,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.026
+            ]
+          }
+        }
+      },
+      "verdicts_on_stable": {
+        "explained_by_demand": 81,
+        "leak_suspected": 2,
+        "sensor_fault": 4,
+        "undetermined": 91
+      },
+      "leak_verdicts_on_growing": {
+        "count": 35,
+        "of": 186,
+        "rate": 0.188,
+        "ci95": [
+          0.139,
+          0.25
+        ]
+      },
+      "leak_verdicts_total": 37,
+      "share_of_leak_verdicts_during_growing_leak": {
+        "count": 35,
+        "of": 37,
+        "rate": 0.946,
+        "ci95": [
+          0.823,
+          0.985
+        ]
+      }
+    },
+    "phase_one_indicators": {
+      "investigation_time_s": {
+        "median": 0.46,
+        "p90": 0.62,
+        "n": 573,
+        "note": "machine time of the offline rule planner for alert -> audited verdict; Gemini runs take about 50-140 s (docs/gemini_trials_run*.md). No manual baseline was timed."
+      },
+      "false_alerts_per_week": {
+        "value": 0.038,
+        "basis": "false leak verdicts on stable windows / 52 weeks of 2019, zones A and C, one check every 2 days (a continuous monitor checks more often, so this is a lower bound)"
+      },
+      "zone_ranking": {
+        "true_zone_ranked_first": {
+          "count": 11,
+          "of": 19,
+          "rate": 0.579,
+          "ci95": [
+            0.363,
+            0.769
+          ]
+        },
+        "balance_zone_ranked_first": {
+          "count": 12,
+          "of": 19,
+          "rate": 0.632,
+          "ci95": [
+            0.41,
+            0.809
+          ]
+        },
+        "mean_rank_true_zone": 1.58,
+        "basis": "rank_zones 24 h after each 2019 leak start; B has no flow meter, so its leaks can only be sized through A's balance (balance zone)"
+      },
+      "four_cases_agree": {
+        "count": 3,
+        "of": 3,
+        "rate": 1.0,
+        "ci95": [
+          0.438,
+          1.0
+        ]
+      },
+      "auditable_decisions": {
+        "count": 573,
+        "of": 573,
+        "rate": 1.0,
+        "ci95": [
+          0.993,
+          1.0
+        ]
+      },
+      "auditable_basis": "share of evaluation investigations whose final submission passed through the independent auditor with every claim citing stored, successful evidence (operator decisions are checked separately by scripts/smoke_e2e.py)"
+    },
+    "leakage_controls": [
+      "forecast trained on 2018 only",
+      "ground truth read only by this script",
+      "tools refuse data after the investigation time"
+    ],
+    "known_limitations": [
+      "auditor / rule thresholds were tuned while inspecting 2019 windows: not a fully held-out test",
+      "zone B has no flow meter; its leaks are evaluated through zone A's balance",
+      "a 'growing leak' window can contain a real but old leak, so leak verdicts there are not counted as false alerts; they are reported separately"
+    ],
+    "runtime_minutes": 11.0
   },
   "leaks": [
     {
@@ -34,8 +248,11 @@
       "investigated_zone": "A",
       "type": "abrupt",
       "start": "2019-01-15 23:00",
-      "verdict_3h_before_start": "explained_by_demand",
-      "attributable": true,
+      "pre_start_verdicts": {
+        "minus_3h": "explained_by_demand",
+        "minus_12h": "undetermined"
+      },
+      "clean_baseline": true,
       "detected_after_h": 12
     },
     {
@@ -44,8 +261,11 @@
       "investigated_zone": "A",
       "type": "abrupt",
       "start": "2019-01-24 18:30",
-      "verdict_3h_before_start": "leak_suspected",
-      "attributable": false,
+      "pre_start_verdicts": {
+        "minus_3h": "leak_suspected",
+        "minus_12h": "undetermined"
+      },
+      "clean_baseline": false,
       "detected_after_h": 3
     },
     {
@@ -54,8 +274,11 @@
       "investigated_zone": "C",
       "type": "abrupt",
       "start": "2019-02-10 13:05",
-      "verdict_3h_before_start": "explained_by_demand",
-      "attributable": true,
+      "pre_start_verdicts": {
+        "minus_3h": "explained_by_demand",
+        "minus_12h": "explained_by_demand"
+      },
+      "clean_baseline": true,
       "detected_after_h": 33
     },
     {
@@ -64,8 +287,11 @@
       "investigated_zone": "A",
       "type": "incipient",
       "start": "2019-03-03 13:10",
-      "verdict_3h_before_start": "explained_by_demand",
-      "attributable": true,
+      "pre_start_verdicts": {
+        "minus_3h": "explained_by_demand",
+        "minus_12h": "explained_by_demand"
+      },
+      "clean_baseline": true,
       "detected_after_h": null
     },
     {
@@ -74,8 +300,11 @@
       "investigated_zone": "A",
       "type": "abrupt",
       "start": "2019-03-24 14:15",
-      "verdict_3h_before_start": "undetermined",
-      "attributable": true,
+      "pre_start_verdicts": {
+        "minus_3h": "undetermined",
+        "minus_12h": "undetermined"
+      },
+      "clean_baseline": true,
       "detected_after_h": 18
     },
     {
@@ -84,8 +313,11 @@
       "investigated_zone": "A",
       "type": "abrupt",
       "start": "2019-04-02 20:40",
-      "verdict_3h_before_start": "explained_by_demand",
-      "attributable": true,
+      "pre_start_verdicts": {
+        "minus_3h": "explained_by_demand",
+        "minus_12h": "explained_by_demand"
+      },
+      "clean_baseline": true,
       "detected_after_h": 6
     },
     {
@@ -94,8 +326,11 @@
       "investigated_zone": "A",
       "type": "abrupt",
       "start": "2019-04-20 10:10",
-      "verdict_3h_before_start": "undetermined",
-      "attributable": true,
+      "pre_start_verdicts": {
+        "minus_3h": "undetermined",
+        "minus_12h": "explained_by_demand"
+      },
+      "clean_baseline": true,
       "detected_after_h": 15
     },
     {
@@ -104,8 +339,11 @@
       "investigated_zone": "A",
       "type": "incipient",
       "start": "2019-05-19 10:40",
-      "verdict_3h_before_start": "explained_by_demand",
-      "attributable": true,
+      "pre_start_verdicts": {
+        "minus_3h": "explained_by_demand",
+        "minus_12h": "explained_by_demand"
+      },
+      "clean_baseline": true,
       "detected_after_h": null
     },
     {
@@ -114,8 +352,11 @@
       "investigated_zone": "C",
       "type": "incipient",
       "start": "2019-05-30 21:55",
-      "verdict_3h_before_start": "explained_by_demand",
-      "attributable": true,
+      "pre_start_verdicts": {
+        "minus_3h": "explained_by_demand",
+        "minus_12h": "explained_by_demand"
+      },
+      "clean_baseline": true,
       "detected_after_h": null
     },
     {
@@ -124,8 +365,11 @@
       "investigated_zone": "A",
       "type": "abrupt",
       "start": "2019-06-12 19:55",
-      "verdict_3h_before_start": "leak_suspected",
-      "attributable": false,
+      "pre_start_verdicts": {
+        "minus_3h": "leak_suspected",
+        "minus_12h": "leak_suspected"
+      },
+      "clean_baseline": false,
       "detected_after_h": 3
     },
     {
@@ -134,8 +378,11 @@
       "investigated_zone": "A",
       "type": "abrupt",
       "start": "2019-07-10 08:45",
-      "verdict_3h_before_start": "undetermined",
-      "attributable": true,
+      "pre_start_verdicts": {
+        "minus_3h": "undetermined",
+        "minus_12h": "undetermined"
+      },
+      "clean_baseline": true,
       "detected_after_h": 9
     },
     {
@@ -144,8 +391,11 @@
       "investigated_zone": "A",
       "type": "incipient",
       "start": "2019-07-26 14:40",
-      "verdict_3h_before_start": "leak_suspected",
-      "attributable": false,
+      "pre_start_verdicts": {
+        "minus_3h": "leak_suspected",
+        "minus_12h": "undetermined"
+      },
+      "clean_baseline": false,
       "detected_after_h": 3
     },
     {
@@ -154,8 +404,11 @@
       "investigated_zone": "A",
       "type": "incipient",
       "start": "2019-08-02 03:00",
-      "verdict_3h_before_start": "undetermined",
-      "attributable": true,
+      "pre_start_verdicts": {
+        "minus_3h": "undetermined",
+        "minus_12h": "undetermined"
+      },
+      "clean_baseline": true,
       "detected_after_h": 60
     },
     {
@@ -164,8 +417,11 @@
       "investigated_zone": "A",
       "type": "incipient",
       "start": "2019-08-16 14:00",
-      "verdict_3h_before_start": "leak_suspected",
-      "attributable": false,
+      "pre_start_verdicts": {
+        "minus_3h": "leak_suspected",
+        "minus_12h": "undetermined"
+      },
+      "clean_baseline": false,
       "detected_after_h": 3
     },
     {
@@ -174,8 +430,11 @@
       "investigated_zone": "A",
       "type": "incipient",
       "start": "2019-09-13 20:05",
-      "verdict_3h_before_start": "leak_suspected",
-      "attributable": false,
+      "pre_start_verdicts": {
+        "minus_3h": "leak_suspected",
+        "minus_12h": "leak_suspected"
+      },
+      "clean_baseline": false,
       "detected_after_h": 3
     },
     {
@@ -184,8 +443,11 @@
       "investigated_zone": "A",
       "type": "incipient",
       "start": "2019-10-03 14:00",
-      "verdict_3h_before_start": "undetermined",
-      "attributable": true,
+      "pre_start_verdicts": {
+        "minus_3h": "undetermined",
+        "minus_12h": "undetermined"
+      },
+      "clean_baseline": true,
       "detected_after_h": null
     },
     {
@@ -194,8 +456,11 @@
       "investigated_zone": "A",
       "type": "incipient",
       "start": "2019-10-09 10:15",
-      "verdict_3h_before_start": "undetermined",
-      "attributable": true,
+      "pre_start_verdicts": {
+        "minus_3h": "undetermined",
+        "minus_12h": "undetermined"
+      },
+      "clean_baseline": true,
       "detected_after_h": 3
     },
     {
@@ -204,8 +469,11 @@
       "investigated_zone": "A",
       "type": "abrupt",
       "start": "2019-10-25 13:25",
-      "verdict_3h_before_start": "undetermined",
-      "attributable": true,
+      "pre_start_verdicts": {
+        "minus_3h": "undetermined",
+        "minus_12h": "undetermined"
+      },
+      "clean_baseline": true,
       "detected_after_h": 12
     },
     {
@@ -214,252 +482,2816 @@
       "investigated_zone": "A",
       "type": "incipient",
       "start": "2019-11-20 11:55",
-      "verdict_3h_before_start": "undetermined",
-      "attributable": true,
+      "pre_start_verdicts": {
+        "minus_3h": "undetermined",
+        "minus_12h": "undetermined"
+      },
+      "clean_baseline": true,
       "detected_after_h": 33
     }
   ],
-  "quiet": [
+  "scan": [
     {
       "zone": "A",
-      "as_of": "2019-06-25 03:00:00",
-      "verdict": "undetermined",
-      "growing_leak": "p193"
+      "as_of": "2019-01-02 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
     },
     {
       "zone": "C",
-      "as_of": "2019-12-06 05:00:00",
-      "verdict": "undetermined",
-      "growing_leak": null
-    },
-    {
-      "zone": "C",
-      "as_of": "2019-11-20 09:00:00",
-      "verdict": "undetermined",
-      "growing_leak": null
+      "as_of": "2019-01-02 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
     },
     {
       "zone": "A",
-      "as_of": "2019-12-01 01:00:00",
-      "verdict": "undetermined",
-      "growing_leak": "p455"
+      "as_of": "2019-01-04 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
     },
     {
       "zone": "C",
-      "as_of": "2019-09-25 02:00:00",
-      "verdict": "undetermined",
-      "growing_leak": null
-    },
-    {
-      "zone": "C",
-      "as_of": "2019-01-03 10:00:00",
-      "verdict": "undetermined",
-      "growing_leak": null
+      "as_of": "2019-01-04 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
     },
     {
       "zone": "A",
-      "as_of": "2019-07-02 19:00:00",
-      "verdict": "undetermined",
-      "growing_leak": "p193"
+      "as_of": "2019-01-06 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
     },
     {
       "zone": "C",
-      "as_of": "2019-03-12 18:00:00",
-      "verdict": "explained_by_demand",
-      "growing_leak": null
+      "as_of": "2019-01-06 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-01-08 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
     },
     {
       "zone": "C",
       "as_of": "2019-01-08 06:00:00",
-      "verdict": "explained_by_demand",
-      "growing_leak": null
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-01-10 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
     },
     {
       "zone": "C",
-      "as_of": "2019-05-29 20:00:00",
-      "verdict": "explained_by_demand",
-      "growing_leak": null
+      "as_of": "2019-01-10 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
     },
     {
       "zone": "A",
-      "as_of": "2019-12-28 04:00:00",
-      "verdict": "undetermined",
-      "growing_leak": "p879"
-    },
-    {
-      "zone": "A",
-      "as_of": "2019-12-06 11:00:00",
-      "verdict": "undetermined",
-      "growing_leak": "p455"
-    },
-    {
-      "zone": "A",
-      "as_of": "2019-08-25 23:00:00",
-      "verdict": "undetermined",
-      "growing_leak": "p586"
+      "as_of": "2019-01-12 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
     },
     {
       "zone": "C",
-      "as_of": "2019-11-11 18:00:00",
-      "verdict": "undetermined",
-      "growing_leak": null
+      "as_of": "2019-01-12 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-01-14 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-01-14 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-01-16 06:00:00",
+      "window": "growing",
+      "growing_leak": "p523",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-01-16 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-01-18 06:00:00",
+      "window": "growing",
+      "growing_leak": "p523",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-01-18 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-01-20 06:00:00",
+      "window": "growing",
+      "growing_leak": "p523",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-01-20 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-01-22 06:00:00",
+      "window": "growing",
+      "growing_leak": "p523",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-01-22 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-01-24 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-01-24 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-01-26 06:00:00",
+      "window": "growing",
+      "growing_leak": "p827",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-01-26 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-01-28 06:00:00",
+      "window": "growing",
+      "growing_leak": "p827",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-01-28 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-01-30 06:00:00",
+      "window": "growing",
+      "growing_leak": "p827",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-01-30 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-02-01 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-02-01 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-02-03 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-02-03 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-02-05 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-02-05 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-02-07 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-02-07 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-02-09 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-02-09 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-02-11 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-02-11 06:00:00",
+      "window": "growing",
+      "growing_leak": "p280",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-02-13 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-02-13 06:00:00",
+      "window": "growing",
+      "growing_leak": "p280",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-02-15 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-02-15 06:00:00",
+      "window": "growing",
+      "growing_leak": "p280",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-02-17 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-02-17 06:00:00",
+      "window": "growing",
+      "growing_leak": "p280",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-02-19 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-02-19 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-02-21 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-02-21 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-02-23 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-02-23 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-02-25 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-02-25 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-02-27 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-02-27 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-03-01 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-03-01 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-03-03 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-03-03 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-03-05 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-03-05 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-03-07 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-03-07 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-03-09 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-03-09 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
     },
     {
       "zone": "A",
       "as_of": "2019-03-11 06:00:00",
-      "verdict": "explained_by_demand",
-      "growing_leak": "p653"
-    },
-    {
-      "zone": "A",
-      "as_of": "2019-07-23 08:00:00",
-      "verdict": "undetermined",
-      "growing_leak": "p193"
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "explained_by_demand"
     },
     {
       "zone": "C",
-      "as_of": "2019-12-09 21:00:00",
-      "verdict": "undetermined",
-      "growing_leak": null
+      "as_of": "2019-03-11 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
     },
     {
       "zone": "A",
-      "as_of": "2019-12-14 14:00:00",
-      "verdict": "undetermined",
-      "growing_leak": "p455"
+      "as_of": "2019-03-13 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "explained_by_demand"
     },
     {
       "zone": "C",
-      "as_of": "2019-12-08 21:00:00",
-      "verdict": "explained_by_demand",
-      "growing_leak": null
+      "as_of": "2019-03-13 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-03-15 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "explained_by_demand"
     },
     {
       "zone": "C",
-      "as_of": "2019-04-30 02:00:00",
-      "verdict": "explained_by_demand",
-      "growing_leak": null
+      "as_of": "2019-03-15 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-03-17 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "explained_by_demand"
     },
     {
       "zone": "C",
-      "as_of": "2019-03-02 00:00:00",
-      "verdict": "explained_by_demand",
-      "growing_leak": null
+      "as_of": "2019-03-17 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
     },
     {
       "zone": "A",
-      "as_of": "2019-12-15 02:00:00",
-      "verdict": "undetermined",
-      "growing_leak": "p455"
+      "as_of": "2019-03-19 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "explained_by_demand"
     },
     {
       "zone": "C",
-      "as_of": "2019-12-23 15:00:00",
-      "verdict": "explained_by_demand",
-      "growing_leak": null
+      "as_of": "2019-03-19 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-03-21 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "explained_by_demand"
     },
     {
       "zone": "C",
-      "as_of": "2019-09-11 22:00:00",
-      "verdict": "undetermined",
-      "growing_leak": null
+      "as_of": "2019-03-21 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
     },
     {
       "zone": "A",
-      "as_of": "2019-11-18 09:00:00",
-      "verdict": "undetermined",
-      "growing_leak": "p123"
-    },
-    {
-      "zone": "A",
-      "as_of": "2019-09-27 16:00:00",
-      "verdict": "undetermined",
-      "growing_leak": "p123"
-    },
-    {
-      "zone": "A",
-      "as_of": "2019-12-10 20:00:00",
-      "verdict": "undetermined",
-      "growing_leak": "p455"
-    },
-    {
-      "zone": "A",
-      "as_of": "2019-01-10 09:00:00",
-      "verdict": "explained_by_demand",
-      "growing_leak": null
+      "as_of": "2019-03-23 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "explained_by_demand"
     },
     {
       "zone": "C",
-      "as_of": "2019-06-09 11:00:00",
-      "verdict": "explained_by_demand",
-      "growing_leak": "p277"
+      "as_of": "2019-03-23 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-03-25 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "undetermined"
     },
     {
       "zone": "C",
-      "as_of": "2019-12-18 17:00:00",
-      "verdict": "undetermined",
-      "growing_leak": null
+      "as_of": "2019-03-25 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-03-27 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "leak_suspected"
     },
     {
       "zone": "C",
-      "as_of": "2019-08-31 04:00:00",
-      "verdict": "undetermined",
-      "growing_leak": null
+      "as_of": "2019-03-27 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
     },
     {
       "zone": "A",
-      "as_of": "2019-07-04 19:00:00",
-      "verdict": "leak_suspected",
-      "growing_leak": "p193"
-    },
-    {
-      "zone": "A",
-      "as_of": "2019-09-20 22:00:00",
-      "verdict": "undetermined",
-      "growing_leak": "p721"
-    },
-    {
-      "zone": "A",
-      "as_of": "2019-12-22 02:00:00",
-      "verdict": "undetermined",
-      "growing_leak": "p879"
-    },
-    {
-      "zone": "A",
-      "as_of": "2019-10-19 21:00:00",
-      "verdict": "undetermined",
-      "growing_leak": "p123"
-    },
-    {
-      "zone": "A",
-      "as_of": "2019-09-07 23:00:00",
-      "verdict": "leak_suspected",
-      "growing_leak": "p721"
+      "as_of": "2019-03-29 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "leak_suspected"
     },
     {
       "zone": "C",
-      "as_of": "2019-12-12 13:00:00",
-      "verdict": "sensor_fault",
-      "growing_leak": null
+      "as_of": "2019-03-29 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-03-31 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "undetermined"
     },
     {
       "zone": "C",
-      "as_of": "2019-11-29 01:00:00",
-      "verdict": "undetermined",
-      "growing_leak": null
+      "as_of": "2019-03-31 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-04-02 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-04-02 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-04-04 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-04-04 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-04-06 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-04-06 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-04-08 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-04-08 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-04-10 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-04-10 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-04-12 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-04-12 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-04-14 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-04-14 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-04-16 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-04-16 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-04-18 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-04-18 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-04-20 06:00:00",
+      "window": "growing",
+      "growing_leak": "p653",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-04-20 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-04-22 06:00:00",
+      "window": "growing",
+      "growing_leak": "p331",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-04-22 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-04-24 06:00:00",
+      "window": "growing",
+      "growing_leak": "p331",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-04-24 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-04-26 06:00:00",
+      "window": "growing",
+      "growing_leak": "p331",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-04-26 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-04-28 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-04-28 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-04-30 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-04-30 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-05-02 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-05-02 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-05-04 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-05-04 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-05-06 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-05-06 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-05-08 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-05-08 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-05-10 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-05-10 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-05-12 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-05-12 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-05-14 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-05-14 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-05-16 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-05-16 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-05-18 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-05-18 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-05-20 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-05-20 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-05-22 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-05-22 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-05-24 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-05-24 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-05-26 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-05-26 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-05-28 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-05-28 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-05-30 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-05-30 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-06-01 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-06-01 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-06-03 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-06-03 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-06-05 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-06-05 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-06-07 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-06-07 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-06-09 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-06-09 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-06-11 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-06-11 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-06-13 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-06-13 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-06-15 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-06-15 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-06-17 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-06-17 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-06-19 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-06-19 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-06-21 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-06-21 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-06-23 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-06-23 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-06-25 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-06-25 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-06-27 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-06-27 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-06-29 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-06-29 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-07-01 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-07-01 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-07-03 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-07-03 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "sensor_fault"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-07-05 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-07-05 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-07-07 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-07-07 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-07-09 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-07-09 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-07-11 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-07-11 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-07-13 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-07-13 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-07-15 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-07-15 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-07-17 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-07-17 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-07-19 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-07-19 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-07-21 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-07-21 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-07-23 06:00:00",
+      "window": "growing",
+      "growing_leak": "p193",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-07-23 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-07-25 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-07-25 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-07-27 06:00:00",
+      "window": "growing",
+      "growing_leak": "p586",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-07-27 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-07-29 06:00:00",
+      "window": "growing",
+      "growing_leak": "p586",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-07-29 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-07-31 06:00:00",
+      "window": "growing",
+      "growing_leak": "p586",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-07-31 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-08-02 06:00:00",
+      "window": "growing",
+      "growing_leak": "p586",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-08-02 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-08-04 06:00:00",
+      "window": "growing",
+      "growing_leak": "p586",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-08-04 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-08-06 06:00:00",
+      "window": "growing",
+      "growing_leak": "p586",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-08-06 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-08-08 06:00:00",
+      "window": "growing",
+      "growing_leak": "p586",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-08-08 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-08-10 06:00:00",
+      "window": "growing",
+      "growing_leak": "p586",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-08-10 06:00:00",
+      "window": "growing",
+      "growing_leak": "p277",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-08-12 06:00:00",
+      "window": "growing",
+      "growing_leak": "p586",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-08-12 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-08-14 06:00:00",
+      "window": "growing",
+      "growing_leak": "p586",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-08-14 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-08-16 06:00:00",
+      "window": "growing",
+      "growing_leak": "p586",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-08-16 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-08-18 06:00:00",
+      "window": "growing",
+      "growing_leak": "p586",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-08-18 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-08-20 06:00:00",
+      "window": "growing",
+      "growing_leak": "p586",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-08-20 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-08-22 06:00:00",
+      "window": "growing",
+      "growing_leak": "p586",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-08-22 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-08-24 06:00:00",
+      "window": "growing",
+      "growing_leak": "p586",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-08-24 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
     },
     {
       "zone": "A",
       "as_of": "2019-08-26 06:00:00",
-      "verdict": "leak_suspected",
-      "growing_leak": "p586"
+      "window": "growing",
+      "growing_leak": "p586",
+      "verdict": "leak_suspected"
     },
     {
       "zone": "C",
-      "as_of": "2019-08-16 01:00:00",
-      "verdict": "undetermined",
-      "growing_leak": null
+      "as_of": "2019-08-26 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-08-28 06:00:00",
+      "window": "growing",
+      "growing_leak": "p586",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-08-28 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-08-30 06:00:00",
+      "window": "growing",
+      "growing_leak": "p721",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-08-30 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-09-01 06:00:00",
+      "window": "growing",
+      "growing_leak": "p721",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-09-01 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-09-03 06:00:00",
+      "window": "growing",
+      "growing_leak": "p721",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-09-03 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "sensor_fault"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-09-05 06:00:00",
+      "window": "growing",
+      "growing_leak": "p721",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-09-05 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-09-07 06:00:00",
+      "window": "growing",
+      "growing_leak": "p721",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-09-07 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-09-09 06:00:00",
+      "window": "growing",
+      "growing_leak": "p721",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-09-09 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-09-11 06:00:00",
+      "window": "growing",
+      "growing_leak": "p721",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-09-11 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-09-13 06:00:00",
+      "window": "growing",
+      "growing_leak": "p721",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-09-13 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-09-15 06:00:00",
+      "window": "growing",
+      "growing_leak": "p721",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-09-15 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-09-17 06:00:00",
+      "window": "growing",
+      "growing_leak": "p721",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-09-17 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-09-19 06:00:00",
+      "window": "growing",
+      "growing_leak": "p721",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-09-19 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-09-21 06:00:00",
+      "window": "growing",
+      "growing_leak": "p721",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-09-21 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-09-23 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-09-23 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-09-25 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-09-25 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-09-27 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-09-27 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-09-29 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-09-29 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-10-01 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-10-01 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-10-03 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-10-03 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-10-05 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-10-05 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-10-07 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-10-07 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-10-09 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-10-09 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-10-11 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-10-11 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-10-13 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-10-13 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "sensor_fault"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-10-15 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-10-15 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-10-17 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-10-17 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-10-19 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-10-19 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-10-21 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-10-21 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-10-23 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-10-23 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-10-25 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-10-25 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-10-27 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-10-27 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-10-29 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-10-29 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-10-31 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-10-31 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-11-02 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-11-02 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-11-04 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-11-04 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-11-06 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-11-06 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-11-08 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-11-08 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-11-10 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-11-10 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-11-12 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-11-12 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-11-14 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-11-14 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-11-16 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-11-16 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-11-18 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-11-18 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-11-20 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-11-20 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-11-22 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-11-22 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-11-24 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-11-24 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-11-26 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-11-26 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-11-28 06:00:00",
+      "window": "growing",
+      "growing_leak": "p123",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-11-28 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "sensor_fault"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-11-30 06:00:00",
+      "window": "growing",
+      "growing_leak": "p455",
+      "verdict": "leak_suspected"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-11-30 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-12-02 06:00:00",
+      "window": "growing",
+      "growing_leak": "p455",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-12-02 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-12-04 06:00:00",
+      "window": "growing",
+      "growing_leak": "p455",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-12-04 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-12-06 06:00:00",
+      "window": "growing",
+      "growing_leak": "p455",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-12-06 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-12-08 06:00:00",
+      "window": "growing",
+      "growing_leak": "p455",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-12-08 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-12-10 06:00:00",
+      "window": "growing",
+      "growing_leak": "p455",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-12-10 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-12-12 06:00:00",
+      "window": "growing",
+      "growing_leak": "p455",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-12-12 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-12-14 06:00:00",
+      "window": "growing",
+      "growing_leak": "p455",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-12-14 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-12-16 06:00:00",
+      "window": "growing",
+      "growing_leak": "p879",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-12-16 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-12-18 06:00:00",
+      "window": "growing",
+      "growing_leak": "p879",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-12-18 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-12-20 06:00:00",
+      "window": "growing",
+      "growing_leak": "p879",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-12-20 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "sensor_fault"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-12-22 06:00:00",
+      "window": "growing",
+      "growing_leak": "p879",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-12-22 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-12-24 06:00:00",
+      "window": "growing",
+      "growing_leak": "p879",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-12-24 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-12-26 06:00:00",
+      "window": "growing",
+      "growing_leak": "p879",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-12-26 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-12-28 06:00:00",
+      "window": "growing",
+      "growing_leak": "p879",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-12-28 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "A",
+      "as_of": "2019-12-30 06:00:00",
+      "window": "growing",
+      "growing_leak": "p879",
+      "verdict": "undetermined"
+    },
+    {
+      "zone": "C",
+      "as_of": "2019-12-30 06:00:00",
+      "window": "stable",
+      "growing_leak": null,
+      "verdict": "explained_by_demand"
     }
   ],
-  "run_at": "2026-12-07T14:36:56"
+  "ranking": [
+    {
+      "link": "p523",
+      "true_zone": "A",
+      "at": "2019-01-16 23:00:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p827",
+      "true_zone": "A",
+      "at": "2019-01-25 18:30:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p280",
+      "true_zone": "C",
+      "at": "2019-02-11 13:05:00",
+      "order": [
+        "C",
+        "A",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p653",
+      "true_zone": "A",
+      "at": "2019-03-04 13:10:00",
+      "order": [
+        "C",
+        "B",
+        "A"
+      ],
+      "rank_true_zone": 3,
+      "rank_balance_zone": 3
+    },
+    {
+      "link": "p710",
+      "true_zone": "A",
+      "at": "2019-03-25 14:15:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p514",
+      "true_zone": "A",
+      "at": "2019-04-03 20:40:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p331",
+      "true_zone": "A",
+      "at": "2019-04-21 10:10:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p193",
+      "true_zone": "A",
+      "at": "2019-05-20 10:40:00",
+      "order": [
+        "C",
+        "B",
+        "A"
+      ],
+      "rank_true_zone": 3,
+      "rank_balance_zone": 3
+    },
+    {
+      "link": "p277",
+      "true_zone": "C",
+      "at": "2019-05-31 21:55:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 2,
+      "rank_balance_zone": 2
+    },
+    {
+      "link": "p142",
+      "true_zone": "A",
+      "at": "2019-06-13 19:55:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p680",
+      "true_zone": "B",
+      "at": "2019-07-11 08:45:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 3,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p586",
+      "true_zone": "A",
+      "at": "2019-07-27 14:40:00",
+      "order": [
+        "A",
+        "B",
+        "C"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p721",
+      "true_zone": "A",
+      "at": "2019-08-03 03:00:00",
+      "order": [
+        "A",
+        "B",
+        "C"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p800",
+      "true_zone": "A",
+      "at": "2019-08-17 14:00:00",
+      "order": [
+        "C",
+        "A",
+        "B"
+      ],
+      "rank_true_zone": 2,
+      "rank_balance_zone": 2
+    },
+    {
+      "link": "p123",
+      "true_zone": "A",
+      "at": "2019-09-14 20:05:00",
+      "order": [
+        "C",
+        "A",
+        "B"
+      ],
+      "rank_true_zone": 2,
+      "rank_balance_zone": 2
+    },
+    {
+      "link": "p455",
+      "true_zone": "A",
+      "at": "2019-10-04 14:00:00",
+      "order": [
+        "C",
+        "A",
+        "B"
+      ],
+      "rank_true_zone": 2,
+      "rank_balance_zone": 2
+    },
+    {
+      "link": "p762",
+      "true_zone": "A",
+      "at": "2019-10-10 10:15:00",
+      "order": [
+        "C",
+        "A",
+        "B"
+      ],
+      "rank_true_zone": 2,
+      "rank_balance_zone": 2
+    },
+    {
+      "link": "p426",
+      "true_zone": "A",
+      "at": "2019-10-26 13:25:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    },
+    {
+      "link": "p879",
+      "true_zone": "A",
+      "at": "2019-11-21 11:55:00",
+      "order": [
+        "A",
+        "C",
+        "B"
+      ],
+      "rank_true_zone": 1,
+      "rank_balance_zone": 1
+    }
+  ],
+  "four_cases": [
+    {
+      "case": "leak",
+      "zone": "A",
+      "as_of": "2019-01-17 06:00:00",
+      "expected": "leak_suspected",
+      "verdict": "leak_suspected"
+    },
+    {
+      "case": "explained by demand",
+      "zone": "A",
+      "as_of": "2019-01-10 12:00:00",
+      "expected": "explained_by_demand",
+      "verdict": "explained_by_demand"
+    },
+    {
+      "case": "no flow meter",
+      "zone": "B",
+      "as_of": "2019-07-12 12:00:00",
+      "expected": "undetermined",
+      "verdict": "undetermined"
+    }
+  ],
+  "run_at": "2026-12-07T19:25:09"
 }

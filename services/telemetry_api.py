@@ -19,9 +19,45 @@ from fastapi import FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from aquaguard import analytics, config  # noqa: E402
+from aquaguard import analytics, auth, config  # noqa: E402
 
-app = FastAPI(title="AquaGuard Telemetry API", version="1.0")
+app = FastAPI(title="AquaGuard Telemetry API", version="1.1")
+
+LAB_DEVICES = {"lab-01"}
+DEVICE_COMMANDS = ("dispatch_indicator", "close_valve", "open_valve", "clear")
+
+
+def _migrate() -> None:
+    """Add the command-safety columns to telemetry databases built before v1.1."""
+    try:
+        con = analytics.connect()
+    except Exception:  # noqa: BLE001 - data not prepared yet
+        return
+    for col in ("expires_at TEXT", "request_id TEXT", "requested_by TEXT", "executed_at TEXT", "result TEXT"):
+        try:
+            con.execute(f"ALTER TABLE device_commands ADD COLUMN {col}")
+        except Exception:  # noqa: BLE001 - column exists
+            pass
+    try:
+        con.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_cmd_request ON device_commands(request_id)")
+    except Exception:  # noqa: BLE001
+        pass
+    con.commit()
+    con.close()
+
+
+_migrate()
+
+
+def _guard(given: str | None, expected: str, what: str) -> None:
+    try:
+        auth.check_shared_token(given, expected, what)
+    except auth.AuthError as exc:
+        raise HTTPException(exc.status, exc.detail) from None
+
+
+def _now() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _clean(obj):
@@ -132,34 +168,34 @@ def pressure_trend(zone: str, start: str | None = None, end: str | None = None, 
 
 # --------------------------------------------------------------------------- ESP32 lab rig
 class LabReading(BaseModel):
-    device_id: str = Field(..., max_length=40)
-    flow_in: float | None = Field(None, description="L/min, inlet meter")
-    flow_out: float | None = Field(None, description="L/min, outlet meter")
-    pressure: float | None = Field(None, description="bar")
-    valve_open: int | None = 1
-    pulses_in: int | None = None
-    pulses_out: int | None = None
-    rssi: int | None = None
-    source: str | None = "esp32"
+    device_id: str = Field(..., pattern=r"^[a-z0-9-]{3,20}$")
+    flow_in: float | None = Field(None, ge=0, le=100, description="L/min, inlet meter")
+    flow_out: float | None = Field(None, ge=0, le=100, description="L/min, outlet meter")
+    pressure: float | None = Field(None, ge=-1, le=20, description="bar")
+    valve_open: int | None = Field(1, ge=0, le=1)
+    pulses_in: int | None = Field(None, ge=0)
+    pulses_out: int | None = Field(None, ge=0)
+    rssi: int | None = Field(None, ge=-130, le=0)
+    source: str = Field("esp32", pattern=r"^(esp32|simulator)$")
 
 
 @app.post("/ingest")
 def ingest(r: LabReading, x_device_token: str = Header(default="")):
-    if x_device_token != config.DEVICE_TOKEN:
-        raise HTTPException(401, "bad device token")
+    _guard(x_device_token, config.DEVICE_TOKEN, "device token")
+    if r.device_id not in LAB_DEVICES:
+        raise HTTPException(403, "unknown device")
     con = analytics.connect()
     con.execute(
         "INSERT INTO lab_readings (ts, device_id, flow_in, flow_out, pressure, valve_open, pulses_in, pulses_out, rssi, source)"
         " VALUES (?,?,?,?,?,?,?,?,?,?)",
-        (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), r.device_id, r.flow_in, r.flow_out, r.pressure,
-         r.valve_open, r.pulses_in, r.pulses_out, r.rssi, r.source))
+        (_now(), r.device_id, r.flow_in, r.flow_out, r.pressure, r.valve_open, r.pulses_in, r.pulses_out, r.rssi, r.source))
     con.commit()
     con.close()
     return {"ok": True}
 
 
 @app.get("/lab/latest")
-def lab_latest(limit: int = 300):
+def lab_latest(limit: int = Query(300, ge=1, le=2000)):
     con = analytics.connect()
     rows = con.execute("SELECT ts, device_id, flow_in, flow_out, pressure, valve_open, source FROM lab_readings "
                        "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
@@ -169,61 +205,104 @@ def lab_latest(limit: int = 300):
 
 
 class Command(BaseModel):
-    command: str  # dispatch_indicator | close_valve | open_valve | clear
+    command: str
     payload: dict = {}
+    request_id: str = Field(..., pattern=r"^[A-Za-z0-9:_-]{6,80}$",
+                            description="Idempotency key: the same request_id is queued only once")
+    requested_by: str = Field(..., min_length=2, max_length=60)
 
 
 @app.post("/device/{device_id}/commands")
 def queue_command(device_id: str, c: Command, x_ops_token: str = Header(default="")):
-    if x_ops_token != config.DEVICE_TOKEN:
-        raise HTTPException(401, "bad ops token")
-    if c.command not in ("dispatch_indicator", "close_valve", "open_valve", "clear"):
+    """Only the agent service (which checked the operator's login and role) holds the ops token."""
+    _guard(x_ops_token, config.OPS_TOKEN, "ops token")
+    if device_id not in LAB_DEVICES:
+        raise HTTPException(404, "unknown device (commands are limited to the lab rig)")
+    if c.command not in DEVICE_COMMANDS:
         raise HTTPException(422, "unknown command")
+    if len(json.dumps(c.payload)) > 500:
+        raise HTTPException(422, "payload too large")
     con = analytics.connect()
-    cur = con.execute("INSERT INTO device_commands (device_id, command, payload, created_at) VALUES (?,?,?,?)",
-                      (device_id, c.command, json.dumps(c.payload, ensure_ascii=False),
-                       datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
-    con.commit()
-    cid = cur.lastrowid
-    con.close()
-    return {"queued": True, "id": cid}
+    try:
+        prev = con.execute("SELECT id, status FROM device_commands WHERE request_id=?", (c.request_id,)).fetchone()
+        if prev:
+            return {"queued": False, "duplicate": True, "id": prev[0], "status": prev[1]}
+        expires = (datetime.now() + timedelta(seconds=config.COMMAND_TTL_SECONDS)).strftime("%Y-%m-%d %H:%M:%S")
+        cur = con.execute("INSERT INTO device_commands (device_id, command, payload, created_at, expires_at, request_id, requested_by)"
+                          " VALUES (?,?,?,?,?,?,?)",
+                          (device_id, c.command, json.dumps(c.payload, ensure_ascii=False), _now(), expires, c.request_id,
+                           c.requested_by))
+        con.commit()
+        return {"queued": True, "id": cur.lastrowid, "expires_at": expires}
+    finally:
+        con.close()
 
 
 @app.get("/device/{device_id}/commands")
 def poll_commands(device_id: str, x_device_token: str = Header(default="")):
-    """The ESP32 polls this. Returned commands are marked delivered."""
-    if x_device_token != config.DEVICE_TOKEN:
-        raise HTTPException(401, "bad device token")
+    """The ESP32 polls this. Each pending, unexpired command is handed out exactly once (atomic claim);
+    expired ones are marked 'expired' and never delivered. Each carries an HMAC tag (key = device token)."""
+    _guard(x_device_token, config.DEVICE_TOKEN, "device token")
+    if device_id not in LAB_DEVICES:
+        raise HTTPException(404, "unknown device")
     con = analytics.connect()
-    rows = con.execute("SELECT id, command, payload FROM device_commands WHERE device_id=? AND status='pending' ORDER BY id",
-                       (device_id,)).fetchall()
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now = _now()
+    con.execute("UPDATE device_commands SET status='expired' WHERE device_id=? AND status='pending' "
+                "AND expires_at IS NOT NULL AND expires_at < ?", (device_id, now))
+    rows = con.execute("SELECT id, command, payload, expires_at FROM device_commands WHERE device_id=? AND status='pending' "
+                       "ORDER BY id", (device_id,)).fetchall()
+    out = []
     for r in rows:
-        con.execute("UPDATE device_commands SET status='delivered', acked_at=? WHERE id=?", (now, r[0]))
+        claimed = con.execute("UPDATE device_commands SET status='delivered', acked_at=? WHERE id=? AND status='pending'",
+                              (now, r[0])).rowcount
+        if claimed != 1:
+            continue
+        exp = int(datetime.fromisoformat(r[3]).timestamp()) if r[3] else 0
+        out.append({"id": r[0], "command": r[1], "payload": json.loads(r[2] or "{}"), "expires": exp,
+                    "sig": auth.sign_command(r[0], device_id, r[1], exp)})
     con.commit()
     con.close()
-    return {"commands": [{"id": r[0], "command": r[1], "payload": json.loads(r[2] or "{}")} for r in rows]}
+    return {"commands": out}
+
+
+class Ack(BaseModel):
+    id: int
+    result: str = Field("done", pattern=r"^(done|rejected|failed)$")
+
+
+@app.post("/device/{device_id}/ack")
+def ack_command(device_id: str, a: Ack, x_device_token: str = Header(default="")):
+    """The device confirms it executed (or refused) a delivered command."""
+    _guard(x_device_token, config.DEVICE_TOKEN, "device token")
+    con = analytics.connect()
+    n = con.execute("UPDATE device_commands SET status=?, executed_at=?, result=? WHERE id=? AND device_id=? AND status='delivered'",
+                    ("executed" if a.result == "done" else a.result, _now(), a.result, a.id, device_id)).rowcount
+    con.commit()
+    con.close()
+    return {"ok": n == 1}
 
 
 @app.get("/device/{device_id}/history")
-def command_history(device_id: str):
+def command_history(device_id: str, limit: int = Query(20, ge=1, le=200)):
     con = analytics.connect()
-    rows = con.execute("SELECT id, command, payload, created_at, acked_at, status FROM device_commands WHERE device_id=? "
-                       "ORDER BY id DESC LIMIT 20", (device_id,)).fetchall()
+    rows = con.execute("SELECT id, command, payload, requested_by, created_at, acked_at, executed_at, status FROM device_commands "
+                       "WHERE device_id=? ORDER BY id DESC LIMIT ?", (device_id, limit)).fetchall()
     con.close()
-    return [dict(zip(["id", "command", "payload", "created_at", "acked_at", "status"], r)) for r in rows]
+    return [dict(zip(["id", "command", "payload", "requested_by", "created_at", "delivered_at", "executed_at", "status"], r))
+            for r in rows]
 
 
 # --------------------------------------------------------------------------- test fault injection
 class Fault(BaseModel):
-    sensor: str
+    sensor: str = Field(..., pattern=r"^[A-Za-z0-9_]{1,20}$")
     kind: str  # stuck | spike | dropout | offset
-    start: str
-    end: str
+    start: str = Field(..., max_length=19)
+    end: str = Field(..., max_length=19)
 
 
 @app.post("/faults")
-def add_fault(f: Fault):
+def add_fault(f: Fault, x_ops_token: str = Header(default="")):
+    _guard(x_ops_token, config.OPS_TOKEN, "ops token")
     if f.kind not in ("stuck", "spike", "dropout", "offset"):
         raise HTTPException(422, "kind must be stuck | spike | dropout | offset")
     con = analytics.connect()
@@ -243,9 +322,60 @@ def list_faults():
 
 
 @app.delete("/faults")
-def clear_faults():
+def clear_faults(x_ops_token: str = Header(default="")):
+    _guard(x_ops_token, config.OPS_TOKEN, "ops token")
     con = analytics.connect()
     con.execute("UPDATE fault_injections SET active=0")
     con.commit()
     con.close()
     return {"ok": True}
+
+
+# --------------------------------------------------------------------------- network topology (map)
+@app.get("/network")
+def network():
+    """L-TOWN topology for the schematic map: pipe segments with their zone, sensor positions.
+    Zone-level only: the map never places a leak on a specific pipe."""
+    return _network_cached()
+
+
+def _network_cached(_cache: dict = {}):  # noqa: B006 - deliberate module-level cache
+    if "net" in _cache:
+        return _cache["net"]
+    from aquaguard import network as netmod
+    inp = config.RAW_DIR / "L-TOWN.inp"
+    if not inp.exists():
+        raise HTTPException(503, "L-TOWN.inp not found - run scripts/download_data.py")
+    net = netmod.parse_inp(inp)
+    node_zone = netmod.find_zones(net)
+    xy = net["coords"]
+    segs = []
+    for pid, p in net["pipes"].items():
+        if p["n1"] in xy and p["n2"] in xy:
+            segs.append({"id": pid, "zone": netmod.pipe_zone(net, node_zone, pid) or "SRC",
+                         "x": [xy[p["n1"]][0], xy[p["n2"]][0]], "y": [xy[p["n1"]][1], xy[p["n2"]][1]]})
+    zones = analytics.load_zones()
+    sensors = []
+    for z, info in zones.items():
+        if z == "LAB":
+            continue
+        for s in info.get("pressure_sensors", []):
+            if s in xy:
+                sensors.append({"id": s, "zone": z, "kind": "pressure", "x": xy[s][0], "y": xy[s][1]})
+        for s in info.get("flow_sensors", []) + info.get("level_sensors", []):
+            link = net["pipes"].get(s) or net["pumps"].get(s)
+            if link and link["n1"] in xy and link["n2"] in xy:
+                sensors.append({"id": s, "zone": z, "kind": "flow", "x": (xy[link["n1"]][0] + xy[link["n2"]][0]) / 2,
+                                "y": (xy[link["n1"]][1] + xy[link["n2"]][1]) / 2})
+            elif s in xy:
+                sensors.append({"id": s, "zone": z, "kind": "level", "x": xy[s][0], "y": xy[s][1]})
+    special = [{"id": k, "kind": "reservoir", "x": xy[k][0], "y": xy[k][1]} for k in net["reservoirs"] if k in xy]
+    special += [{"id": k, "kind": "tank", "x": xy[k][0], "y": xy[k][1]} for k in net["tanks"] if k in xy]
+    _cache["net"] = {"source": "BattLeDIM L-TOWN.inp (simulated benchmark network)", "pipes": segs,
+                     "sensors": sensors, "special": special,
+                     "zone_counts": {z: sum(1 for s in segs if s["zone"] == z) for z in {s["zone"] for s in segs}},
+                     # pipe length per zone from the INP model: the length a field team would have to survey
+                     "zone_length_km": {z: round(sum(p["length_m"] for pid, p in net["pipes"].items()
+                                                     if (netmod.pipe_zone(net, node_zone, pid) or "SRC") == z) / 1000, 2)
+                                        for z in {s["zone"] for s in segs}}}
+    return _cache["net"]

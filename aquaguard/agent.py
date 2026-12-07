@@ -33,6 +33,9 @@ How to reason
   associated energy with estimate_energy_loss using the low/high unexplained volume, then submit.
 - Zone B has no flow meter: you can only check pressure there; never claim a measured volume for B.
 - When the goal asks which zone to inspect first, use rank_zones, then investigate the top zone.
+- When the goal asks about pumping or the pump schedule, call suggest_pump_schedule (zone C is the only pumped zone).
+  Present it as a suggestion for the operator, never as an action taken; the cost difference is in relative units under
+  a declared synthetic tariff and is not a realized saving. Before recommending to pump more, check the zone for losses.
 
 Rules
 - Every claim in submit_findings must cite the evidence ids (E1, E2, ...) returned by the tools.
@@ -63,6 +66,10 @@ def parse_zone(goal: str) -> str | None:
     return m.group(1) if m else None
 
 
+def wants_pump_schedule(goal: str) -> bool:
+    return bool(re.search(r"(ضخ|مضخ|جدول التشغيل|pump|pumping)", goal, re.IGNORECASE))
+
+
 def wants_ranking(goal: str) -> bool:
     return bool(re.search(r"(أي منطقة|اي منطقة|أولا|أولاً|اولا|رتب|ترتيب|which zone|rank|prioriti)", goal, re.IGNORECASE))
 
@@ -76,6 +83,7 @@ class LLMInvestigator:
         self.inv_id, self.tb, self.goal = inv_id, tb, goal
         self.model = config.ANTHROPIC_MODEL
         self.tools = _tools_with_reason()
+        self.tb.planner = f"claude:{self.model}"
 
     def _context(self) -> str:
         t = f"Investigation time (data cut-off): {self.tb.as_of:%Y-%m-%d %H:%M}" if self.tb.as_of else \
@@ -97,9 +105,9 @@ class LLMInvestigator:
             store.add_tokens(self.inv_id, u.input_tokens + (u.cache_read_input_tokens or 0), u.output_tokens)
             texts = [b.text for b in resp.content if b.type == "text" and b.text.strip()]
             for t in texts:
-                store.add_step(self.inv_id, "thought", reason=t[:2000])
+                store.add_step(self.inv_id, "thought", reason=t[:2000], planner=self.tb.planner)
             if resp.stop_reason == "refusal":
-                store.add_step(self.inv_id, "error", reason="model refused the request")
+                store.add_step(self.inv_id, "error", reason="model refused the request", planner=self.tb.planner)
                 return "refusal"
             messages.append({"role": "assistant", "content": resp.content})
             if resp.stop_reason == "pause_turn":
@@ -121,7 +129,8 @@ class LLMInvestigator:
                 args = dict(c.input or {})
                 reason = args.pop("reason", None)
                 out = self.tb.run(c.name, args, reason)
-                if c.name == "submit_findings" and out.get("decision") == "return_to_investigator":
+                if c.name == "submit_findings" and out.get("decision") in ("return_to_investigator",
+                                                                           "downgrade_to_undetermined"):
                     rejections += 1
                 results.append({"type": "tool_result", "tool_use_id": c.id,
                                 "content": json.dumps(out, ensure_ascii=False, default=str)[:12000],
@@ -129,9 +138,11 @@ class LLMInvestigator:
             messages.append({"role": "user", "content": results})
             if rejections >= 2 and self.model != config.ANTHROPIC_ESCALATION_MODEL:
                 self.model = config.ANTHROPIC_ESCALATION_MODEL
-                store.add_step(self.inv_id, "note", reason=f"escalated to {self.model} after two auditor rejections")
+                self.tb.planner = f"claude:{self.model}"
+                store.add_step(self.inv_id, "note", reason=f"escalated to {self.model} after two auditor rejections",
+                               planner="system")
                 store.update_investigation(self.inv_id, model=self.model)
-        store.add_step(self.inv_id, "error", reason="step limit reached")
+        store.add_step(self.inv_id, "error", reason="step limit reached", planner="system")
         return "step limit reached"
 
 
@@ -141,17 +152,30 @@ class RulePlanner:
 
     def __init__(self, inv_id: str, tb: Toolbox, goal: str):
         self.inv_id, self.tb, self.goal = inv_id, tb, goal
+        self.tb.planner = "rules"
 
     def call(self, name, reason, **args):
         return self.tb.run(name, args, reason)
 
     def run(self) -> str:
         zone = self.tb.default_zone or parse_zone(self.goal)
+        if self.tb.as_of is not None and wants_pump_schedule(self.goal):
+            pz = zone if zone in ("A", "B", "C") else "C"
+            ps = self.call("suggest_pump_schedule", "الهدف يسأل عن الضخ؛ أقترح جدولاً مقيّداً بمستوى الخزان والطلب المتوقع "
+                                                    "(اقتراح فقط، لا يُرسل للمضخة)", zone=pz, hours=24)
+            if ps.get("available"):
+                d = ps["difference_vs_current_control"]
+                store.add_step(self.inv_id, "note", planner="rules",
+                               reason=f"اقتراح ضخ للمنطقة {pz}: أدنى مستوى متوقع عند الطلب العالي "
+                                      f"{ps['constraints']['min_level_p90_demand_m']} م (الحد {ps['constraints']['level_min_m']} م)، "
+                                      f"الفرق عن التحكم الحالي {d['relative_cost_units']} وحدة سعر نسبية. "
+                                      "قبل أي توصية بالضخ أتحقق من عدم وجود فاقد في المنطقة.")
+            zone = zone or pz
         if zone is None or wants_ranking(self.goal):
             r = self.call("rank_zones", "الهدف لا يحدد منطقة واحدة أو يطلب الأولوية، فأقارن المناطق أولاً")
             if "ranking" in r:
                 zone = r["ranking"][0]["zone"]
-                store.add_step(self.inv_id, "note", reason=f"المنطقة الأعلى خطراً: {zone}، سأحقق فيها")
+                store.add_step(self.inv_id, "note", planner="rules", reason=f"المنطقة الأعلى خطراً: {zone}، سأحقق فيها")
             zone = zone or ("LAB" if self.tb.as_of is None else "A")
         lab = zone == "LAB"
         hours = 0.25 if lab else 24.0
@@ -161,11 +185,11 @@ class RulePlanner:
         if alerts and not lab:
             first = datetime.fromisoformat(alerts[-1]["start"])
             hours = max(12.0, min(72.0, (self.tb.as_of - first).total_seconds() / 3600 + 6))
-            store.add_step(self.inv_id, "note", reason=f"آخر تنبيه بدأ {alerts[-1]['start']}؛ نافذة التحقيق {hours:.0f} ساعة")
+            store.add_step(self.inv_id, "note", planner="rules", reason=f"آخر تنبيه بدأ {alerts[-1]['start']}؛ نافذة التحقيق {hours:.0f} ساعة")
         elif alerts and lab:
             first = datetime.fromisoformat(alerts[-1]["start"])
             hours = max(3 / 60, min(0.5, (datetime.now() - first).total_seconds() / 3600))
-            store.add_step(self.inv_id, "note", reason=f"تنبيه المختبر بدأ {alerts[-1]['start']}؛ أحقق في آخر {hours * 60:.0f} دقيقة")
+            store.add_step(self.inv_id, "note", planner="rules", reason=f"تنبيه المختبر بدأ {alerts[-1]['start']}؛ أحقق في آخر {hours * 60:.0f} دقيقة")
 
         q = self.call("check_sensor_quality", "قبل الاعتماد على أي قراءة أتحقق من جودة الحساسات", zone=zone, hours=hours)
         if "error" in q:
@@ -180,7 +204,7 @@ class RulePlanner:
                 prev_end = self.tb.as_of - timedelta(hours=hours)
                 q2 = self.call("check_sensor_quality", reason2, zone=zone, hours=hours,
                                end=prev_end.strftime("%Y-%m-%d %H:%M"))
-            store.add_step(self.inv_id, "note", reason="لا أبني ميزان التدفق على حساس معطوب؛ الحالة عطل حساس وتحتاج فحص الحساس")
+            store.add_step(self.inv_id, "note", planner="rules", reason="لا أبني ميزان التدفق على حساس معطوب؛ الحالة عطل حساس وتحتاج فحص الحساس")
             return self._finish(zone, "sensor_fault", 0.75,
                                 f"قراءات الحساسات {', '.join(flagged)} غير موثوقة في نافذة التحقيق، لذلك لا يمكن الحكم على وجود تسرب. المطلوب فحص الحساس أولاً.",
                                 [{"text": f"الحساسات المعلّمة: {flagged}", "evidence": [q["evidence_id"], q2["evidence_id"]]}],
@@ -253,25 +277,47 @@ class RulePlanner:
 
 
 # =============================================================================== entry point
-def run_investigation(inv_id: str, goal: str, as_of: datetime | None, zone: str | None, mode: str) -> None:
+PROVIDER_NAME = {"llm": "Claude", "gemini": "Gemini", "offline": "Offline rules"}
+
+
+def run_investigation(inv_id: str, goal: str, as_of: datetime | None, zone: str | None, mode: str,
+                      allow_fallback: bool = True) -> None:
+    """mode 'gemini': Gemini plans; mode 'llm': Claude plans. If the API fails and allow_fallback is True, the offline rule planner finishes the
+    investigation; the run is then labelled 'offline (fallback)', the reason is stored, and every step keeps the
+    name of the planner that produced it, so rule-based decisions are never shown as Claude's."""
     tb = Toolbox(inv_id, as_of, zone or parse_zone(goal))
-    used = mode
+    provider = PROVIDER_NAME.get(mode, mode)
     try:
-        if mode == "llm":
+        if mode in ("llm", "gemini"):
             try:
-                final = LLMInvestigator(inv_id, tb, goal).run()
-            except Exception as exc:  # API down, no credit, no internet -> fallback, clearly logged
-                store.add_step(inv_id, "error", reason=f"LLM unavailable ({exc.__class__.__name__}: {str(exc)[:200]}); "
-                                                       "switching to the offline rule planner")
-                used = "offline (fallback)"
-                store.update_investigation(inv_id, mode=used, model=None)
+                if mode == "gemini":
+                    from .gemini_agent import GeminiInvestigator
+                    final = GeminiInvestigator(inv_id, tb, goal).run()
+                else:
+                    final = LLMInvestigator(inv_id, tb, goal).run()
+            except Exception as exc:  # API down, no credit, no internet, quota, invalid key
+                if mode == "gemini":
+                    from .gemini_agent import classify, redact
+                    why = redact(str(classify(exc)))[:300]
+                else:
+                    why = f"{exc.__class__.__name__}: {str(exc)[:200]}"
+                if not allow_fallback:
+                    store.add_step(inv_id, "error", planner="system",
+                                   reason=f"{provider} unavailable ({why}); fallback disabled for this run, investigation stopped")
+                    store.update_investigation(inv_id, status="failed", finished_at=store.now(), fallback_reason=why)
+                    return
+                store.add_step(inv_id, "error", planner="system",
+                               reason=f"{provider} unavailable ({why}); the offline RULE planner takes over. "
+                                      f"Steps below are NOT {provider} decisions.")
+                store.update_investigation(inv_id, mode="offline (fallback)", fallback_reason=why)
                 tb.audits, tb.alert_sent = [], False
                 final = RulePlanner(inv_id, tb, goal).run()
         else:
             final = RulePlanner(inv_id, tb, goal).run()
         status = "awaiting_approval" if tb.work_order_id else "closed"
-        store.add_step(inv_id, "final", reason=final)
+        store.add_step(inv_id, "final", reason=final, planner=tb.planner)
         store.update_investigation(inv_id, status=status, finished_at=store.now())
     except Exception as exc:
-        store.add_step(inv_id, "error", reason=f"{exc.__class__.__name__}: {exc}", output=traceback.format_exc()[-2000:])
+        store.add_step(inv_id, "error", reason=f"{exc.__class__.__name__}: {exc}", output=traceback.format_exc()[-2000:],
+                       planner="system")
         store.update_investigation(inv_id, status="failed", finished_at=store.now())
