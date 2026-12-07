@@ -474,10 +474,10 @@ def investigation_inputs(prefix: str, preset=None, blank=False):
     d = c1.date_input("تاريخ التحقيق", key=f"{prefix}_date", value=(p[2] if p and p[2] else date(2019, 1, 17)),
                       min_value=DATA_MIN, max_value=DATA_MAX, disabled=is_lab, help="بيانات BattLeDIM التاريخية: 2018-01-12 → 2019-12-31")
     t = c2.time_input("الساعة", key=f"{prefix}_time", value=(p[3] if p and p[3] else dtime(6, 0)), disabled=is_lab)
-    mode = st.radio("مزوّد الوكيل", ["gemini", "offline", "auto"] if IS_DEMO else ["gemini", "llm", "offline", "auto"],
+    mode = st.radio("مزوّد الوكيل", ["auto", "gemini", "offline"] if IS_DEMO else ["auto", "gemini", "llm", "offline"],
                     horizontal=True, key=f"{prefix}_mode",
                     format_func={"gemini": "✨ Gemini (Free Tier)", "llm": "🤖 Claude", "offline": "⚙️ قواعد (بدون إنترنت)",
-                                 "auto": "تلقائي"}.get,
+                                 "auto": "تلقائي (مُوصى به)"}.get,
                     help="تلقائي = Gemini إن وُجد مفتاحه، ثم Claude، ثم القواعد. المزوّد والنموذج الفعليان يظهران على كل تحقيق.")
     allow_fb = st.checkbox("إذا تعذّر النموذج أكمل بالمخطِّط الاحتياطي (موسوم بوضوح)", value=mode != "gemini", key=f"{prefix}_fb",
                            disabled=mode == "offline",

@@ -152,7 +152,8 @@ def test_every_page_renders_for_demo_visitor(dash, page, monkeypatch):
 def test_demo_visitor_runs_investigation_but_cannot_decide(dash, system, monkeypatch):
     monkeypatch.setattr(config, "OPEN_ADMIN", False)
     at = dash(page="investigate").run()
-    assert list(at.radio(key="g_mode").options) == ["✨ Gemini (Free Tier)", "⚙️ قواعد (بدون إنترنت)", "تلقائي"]
+    assert list(at.radio(key="g_mode").options) == ["تلقائي (مُوصى به)", "✨ Gemini (Free Tier)", "⚙️ قواعد (بدون إنترنت)"]
+    assert at.radio(key="g_mode").value == "auto"  # default never stops for a missing key
     at.selectbox(key="preset").set_value(list(at.selectbox(key="preset").options)[0])
     at.radio(key="g_mode").set_value("offline")
     go = next(b for b in at.button if "ابدأ التحقيق" in b.label)
@@ -217,7 +218,7 @@ def test_provider_selector_offers_all_four(dash):
     at = dash("op", "investigate").run()
     assert not at.exception
     radio = at.radio(key="g_mode")
-    assert list(radio.options) == ["✨ Gemini (Free Tier)", "🤖 Claude", "⚙️ قواعد (بدون إنترنت)", "تلقائي"]
+    assert list(radio.options) == ["تلقائي (مُوصى به)", "✨ Gemini (Free Tier)", "🤖 Claude", "⚙️ قواعد (بدون إنترنت)"]
 
 
 def test_health_page_shows_gemini_status_without_claiming_connection(dash, monkeypatch):
