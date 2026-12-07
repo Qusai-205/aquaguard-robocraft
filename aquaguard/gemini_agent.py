@@ -37,7 +37,7 @@ class GeminiUnavailable(Exception):
 # ---------------------------------------------------------------------------- helpers
 def redact(text: str) -> str:
     """Remove anything that looks like a Google API key (and the configured key itself)."""
-    text = re.sub(r"AIza[0-9A-Za-z_\-]{20,}", "[redacted]", str(text))
+    text = re.sub(r"(AIza[0-9A-Za-z_\-]{20,}|AQ\.[0-9A-Za-z_\-]{20,})", "[redacted]", str(text))  # old and new key formats
     key = config.gemini_api_key()
     if key:
         text = text.replace(key, "[redacted]")

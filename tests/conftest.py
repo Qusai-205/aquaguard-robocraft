@@ -34,6 +34,7 @@ config.DEVICE_TOKEN = secrets.token_urlsafe(24)
 config.NTFY_TOPIC = ""
 config.TELEGRAM_BOT_TOKEN = ""
 config.AGENT_MODE = "offline"
+config.OPEN_ADMIN = False          # tests start from the shipped default, whatever the local .env says
 if HAS_DATA:
     shutil.copy(config.TELEMETRY_DB, TMP / "telemetry.db")
     config.TELEMETRY_DB = TMP / "telemetry.db"

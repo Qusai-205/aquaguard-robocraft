@@ -268,7 +268,9 @@ def test_open_admin_is_off_by_default():
     import subprocess
     import sys
     env = {k: v for k, v in os.environ.items() if k != "AQUAGUARD_OPEN_ADMIN"}
-    out = subprocess.run([sys.executable, "-c", "from aquaguard import config; print(config.OPEN_ADMIN)"],
+    code = ("import dotenv; dotenv.load_dotenv = lambda *a, **k: None; "     # ignore this machine's .env
+            "from aquaguard import config; print(config.OPEN_ADMIN)")
+    out = subprocess.run([sys.executable, "-c", code],
                          cwd=str(config.ROOT), env=env, capture_output=True, text=True, timeout=60)
     assert out.stdout.strip() == "False", out.stderr
 
