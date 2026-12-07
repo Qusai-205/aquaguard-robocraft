@@ -51,12 +51,31 @@ viewer, operator, supervisor = session("viewer"), session("operator"), session("
 
 
 def resolve_mode(requested: str | None) -> str:
+    """auto = Gemini if a Gemini key is set, else Claude if Claude credentials exist, else offline rules.
+    'claude' is accepted as an alias of 'llm'."""
     m = (requested or config.AGENT_MODE or "auto").lower()
+    if m == "claude":
+        m = "llm"
     if m == "auto":
+        if config.has_gemini_credentials():
+            return "gemini"
         return "llm" if config.has_llm_credentials() else "offline"
-    if m not in ("llm", "offline"):
-        raise HTTPException(422, "mode must be auto | llm | offline")
+    if m not in ("gemini", "llm", "offline"):
+        raise HTTPException(422, "mode must be auto | gemini | claude | llm | offline")
     return m
+
+
+def model_for(mode: str) -> str | None:
+    if mode == "llm":
+        return config.ANTHROPIC_MODEL
+    if mode == "gemini":
+        return config.GEMINI_MODEL or "gemini (resolved at run time)"
+    return None
+
+
+def _gemini_last_check() -> dict | None:
+    from aquaguard import gemini_agent
+    return dict(gemini_agent.LAST_CHECK) or None
 
 
 # ------------------------------------------------------------------ health and login
@@ -64,6 +83,12 @@ def resolve_mode(requested: str | None) -> str:
 def health():
     return {"status": "ok", "service": "agent", "default_mode": resolve_mode(None),
             "model": config.ANTHROPIC_MODEL, "llm_credentials": config.has_llm_credentials(),
+            "providers": {
+                "gemini": {"credentials_present": config.has_gemini_credentials(),
+                           "model_preferences": config.gemini_model_preferences(),
+                           "last_check": _gemini_last_check()},
+                "claude": {"credentials_present": config.has_llm_credentials(), "model": config.ANTHROPIC_MODEL},
+                "offline": {"available": True}},
             "security": {"operator_login": bool(auth.load_operators()) and len(config.SECRET_KEY) >= 32,
                          "device_control": auth.strong(config.OPS_TOKEN) and auth.strong(config.DEVICE_TOKEN)}}
 
@@ -95,7 +120,7 @@ class InvestigationRequest(BaseModel):
     as_of: str | None = Field(None, max_length=19, description="Investigation time 'YYYY-MM-DD HH:MM' for BattLeDIM zones")
     zone: str | None = Field(None, max_length=4)
     mode: str | None = Field(None, max_length=8)
-    allow_fallback: bool = Field(True, description="llm mode only: if Claude fails, let the labelled rule planner finish")
+    allow_fallback: bool = Field(True, description="gemini/llm modes: if the model API fails, let the labelled rule planner finish")
 
 
 def _run(inv_id, goal, as_of, zone, mode, allow_fallback):
@@ -125,7 +150,7 @@ def start(req: InvestigationRequest, request: Request, sess: dict = Depends(oper
         raise HTTPException(429, f"{MAX_RUNNING} investigations are already running; try again shortly")
     try:
         inv_id = store.create_investigation(req.goal, zone, str(as_of) if as_of else "live", mode,
-                                            config.ANTHROPIC_MODEL if mode == "llm" else None, sess["sub"])
+                                            model_for(mode), sess["sub"])
         store.add_step(inv_id, "goal", reason=req.goal, planner="operator",
                        input={"as_of": str(as_of) if as_of else "live", "zone": zone, "mode": mode,
                               "allow_fallback": req.allow_fallback, "requested_by": sess["sub"]})
@@ -335,4 +360,20 @@ def llm_check(request: Request, sess: dict = Depends(supervisor)):
     except Exception as exc:  # noqa: BLE001
         res = {"verified": False, "reason": f"{exc.__class__.__name__}", "checked_at": store.now()}
     store.audit("llm_check", sess["sub"], sess["role"], config.ANTHROPIC_MODEL, res["verified"], res, _client(request))
+    return res
+
+
+@app.post("/gemini/check")
+def gemini_check(request: Request, sess: dict = Depends(supervisor)):
+    """Real request with the local GEMINI_API_KEY: list models, pick a supported one, one-word prompt.
+    Nothing about the key is returned or logged; billing is never touched."""
+    from aquaguard import gemini_agent
+    if not config.has_gemini_credentials():
+        res = {"verified": False, "category": "no_key", "reason": "GEMINI_API_KEY is not set in .env", "checked_at": store.now()}
+        gemini_agent.LAST_CHECK.clear()
+        gemini_agent.LAST_CHECK.update(res)
+    else:
+        res = gemini_agent.check_connection()
+    store.audit("gemini_check", sess["sub"], sess["role"], res.get("model"), res["verified"],
+                {k: v for k, v in res.items() if k != "reply"}, _client(request))
     return res
